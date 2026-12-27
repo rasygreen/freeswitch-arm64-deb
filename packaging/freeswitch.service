@@ -1,0 +1,21 @@
+[Unit]
+Description=FreeSWITCH Minimal SIP Server
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=forking
+PIDFile=/usr/local/freeswitch/run/freeswitch.pid
+User=freeswitch
+Group=freeswitch
+ExecStart=/usr/local/freeswitch/bin/freeswitch -ncwait -nonat
+ExecStop=/usr/local/freeswitch/bin/freeswitch -stop
+Restart=on-failure
+RestartSec=5s
+LimitNOFILE=65536
+LimitNPROC=65536
+UMask=0007
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

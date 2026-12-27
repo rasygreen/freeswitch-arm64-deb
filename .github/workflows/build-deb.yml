@@ -1,0 +1,75 @@
+name: Build FreeSWITCH minimal arm64 DEB
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      fs_tag:
+        description: "FreeSWITCH Git tag"
+        required: false
+        default: "v1.11.5"
+      pkg_ver:
+        description: "Debian package version"
+        required: false
+        default: "1.11.5-1"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    container:
+      image: debian:13
+    env:
+      FS_TAG: ${{ inputs.fs_tag || 'v1.11.5' }}
+      PKG_VER: ${{ inputs.pkg_ver || '1.11.5-1' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build minimal FreeSWITCH DEB
+        run: bash packaging/build-deb.sh
+
+      - name: Upload DEB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: freeswitch-minimal-debian13-arm64
+          path: |
+            dist/freeswitch-minimal_*.deb
+            dist/SHA256SUMS
+          if-no-files-found: error
+
+  verify-install:
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    container:
+      image: debian:13
+    steps:
+      - name: Download DEB artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: freeswitch-minimal-debian13-arm64
+          path: dist
+
+      - name: Install DEB in clean Debian 13 container
+        run: |
+          set -euo pipefail
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y ./dist/freeswitch-minimal_*_arm64.deb
+
+      - name: Verify binary, modules, and shared libraries
+        run: |
+          set -euo pipefail
+          /usr/local/bin/freeswitch -version
+          ls -lh /usr/local/freeswitch/mod/
+          for m in mod_sofia.so mod_opus.so mod_spandsp.so mod_dptools.so mod_commands.so mod_dialplan_xml.so mod_event_socket.so; do
+            test -f "/usr/local/freeswitch/mod/$m"
+          done
+          if ldd /usr/local/freeswitch/bin/freeswitch /usr/local/freeswitch/mod/mod_sofia.so /usr/local/freeswitch/mod/mod_opus.so /usr/local/freeswitch/mod/mod_spandsp.so | grep -q "not found"; then
+            echo "Missing shared libraries detected!" >&2
+            ldd /usr/local/freeswitch/bin/freeswitch /usr/local/freeswitch/mod/mod_sofia.so /usr/local/freeswitch/mod/mod_opus.so /usr/local/freeswitch/mod/mod_spandsp.so
+            exit 1
+          fi
+          echo "All required modules and shared libraries verified."
