@@ -1,0 +1,80 @@
+--- a/src/include/switch_types.h	2026-12-27 21:44:37.021750004 +0800
++++ b/src/include/switch_types.h	2026-12-27 21:44:37.080968813 +0800
+@@ -823,6 +823,7 @@
+ 	SWITCH_RTP_FLAG_SECURE_SEND_RESET,
+ 	SWITCH_RTP_FLAG_SECURE_RECV_RESET,
+ 	SWITCH_RTP_FLAG_PROXY_MEDIA,
++	SWITCH_RTP_FLAG_PROXY_MEDIA_RAW,
+ 	SWITCH_RTP_FLAG_SHUTDOWN,
+ 	SWITCH_RTP_FLAG_FLUSH,
+ 	SWITCH_RTP_FLAG_AUTOFLUSH,
+--- a/src/switch_core_media.c	2026-12-27 21:44:37.025390896 +0800
++++ b/src/switch_core_media.c	2026-12-27 21:44:37.085036924 +0800
+@@ -8768,6 +8768,9 @@
+ 		memset(flags, 0, sizeof(flags));
+ 		flags[SWITCH_RTP_FLAG_DATAWAIT]++;
+ 		flags[SWITCH_RTP_FLAG_PROXY_MEDIA]++;
++		if ((val = switch_channel_get_variable(session->channel, "proxy_media_raw")) && switch_true(val)) {
++			flags[SWITCH_RTP_FLAG_PROXY_MEDIA_RAW]++;
++		}
+ 
+ 		if (!switch_media_handle_test_media_flag(smh, SCMF_DISABLE_RTP_AUTOADJ) && !switch_channel_test_flag(session->channel, CF_AVPF) &&
+ 			!((val = switch_channel_get_variable(session->channel, "disable_rtp_auto_adjust")) && switch_true(val))) {
+@@ -9153,6 +9156,9 @@
+ 				memset(flags, 0, sizeof(flags));
+ 				flags[SWITCH_RTP_FLAG_PROXY_MEDIA]++;
+ 				flags[SWITCH_RTP_FLAG_DATAWAIT]++;
++				if ((val = switch_channel_get_variable(session->channel, "proxy_media_raw")) && switch_true(val)) {
++					flags[SWITCH_RTP_FLAG_PROXY_MEDIA_RAW]++;
++				}
+ 
+ 				if (!switch_media_handle_test_media_flag(smh, SCMF_DISABLE_RTP_AUTOADJ) && !switch_channel_test_flag(session->channel, CF_AVPF) &&
+ 					!((val = switch_channel_get_variable(session->channel, "disable_rtp_auto_adjust")) && switch_true(val))) {
+@@ -9455,6 +9461,9 @@
+ 				memset(flags, 0, sizeof(flags));
+ 				flags[SWITCH_RTP_FLAG_PROXY_MEDIA]++;
+ 				flags[SWITCH_RTP_FLAG_DATAWAIT]++;
++				if ((val = switch_channel_get_variable(session->channel, "proxy_media_raw")) && switch_true(val)) {
++					flags[SWITCH_RTP_FLAG_PROXY_MEDIA_RAW]++;
++				}
+ 
+ 				if (!switch_media_handle_test_media_flag(smh, SCMF_DISABLE_RTP_AUTOADJ) && !switch_channel_test_flag(session->channel, CF_AVPF) &&
+ 					!((val = switch_channel_get_variable(session->channel, "disable_rtp_auto_adjust")) && switch_true(val))) {
+--- a/src/switch_rtp.c	2026-12-27 21:44:37.029011591 +0800
++++ b/src/switch_rtp.c	2026-12-27 21:44:37.086427829 +0800
+@@ -6468,7 +6468,11 @@
+ 					return SWITCH_STATUS_NOOP;
+ 				}
+ 
+-				if (!rtp_session->has_rtp && !rtp_session->has_rtcp) {
++				if (!rtp_session->has_rtp && !rtp_session->has_rtcp &&
++				    !(rtp_session->flags[SWITCH_RTP_FLAG_PROXY_MEDIA_RAW] &&
++				      switch_rtp_test_flag(rtp_session, SWITCH_RTP_FLAG_AUTOADJ) &&
++				      *bytes >= 16 && b[0] == 0x10 &&
++				      b[4] == 'Z' && b[5] == 'R' && b[6] == 'T' && b[7] == 'P')) {
+ 					/* we don't want any other non-rtp packet at all. Ignore it! */
+ 					switch_rtp_inject_dos_check(rtp_session, &rtp_session->inject_dos.unknown, SWITCH_FALSE);
+ 					switch_rtp_inject_dos_wipe_recv_msg(rtp_session, bytes);
+@@ -6497,7 +6501,10 @@
+ 			}
+ 		}
+ 
+-		if (rtp_session->has_rtp || rtp_session->flags[SWITCH_RTP_FLAG_UDPTL]) {
++		if (rtp_session->has_rtp || rtp_session->flags[SWITCH_RTP_FLAG_UDPTL] ||
++		    (rtp_session->flags[SWITCH_RTP_FLAG_PROXY_MEDIA_RAW] &&
++		     *bytes >= 16 && b[0] == 0x10 &&
++		     b[4] == 'Z' && b[5] == 'R' && b[6] == 'T' && b[7] == 'P')) {
+ 			rtp_session->missed_count = 0;
+ 			switch_cp_addr(rtp_session->rtp_from_addr, rtp_session->from_addr);
+ 		}
+@@ -9370,7 +9377,9 @@
+ 
+ 		send_msg = frame->packet;
+ 
+-		if (!rtp_session->flags[SWITCH_RTP_FLAG_UDPTL] && !switch_test_flag(frame, SFF_UDPTL_PACKET)) {
++		if (!rtp_session->flags[SWITCH_RTP_FLAG_UDPTL] &&
++		    !rtp_session->flags[SWITCH_RTP_FLAG_PROXY_MEDIA_RAW] &&
++		    !switch_test_flag(frame, SFF_UDPTL_PACKET)) {
+ 
+ 			if (rtp_session->flags[SWITCH_RTP_FLAG_VIDEO] && rtp_session->payload > 0) {
+ 				send_msg->header.pt = rtp_session->payload;

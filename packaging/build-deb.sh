@@ -6,7 +6,7 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 FS_TAG="${FS_TAG:-v1.11.5}"
 SOFIA_TAG="${SOFIA_TAG:-v1.13.20}"
 SPANDSP_REF="${SPANDSP_REF:-51c5f417b1a9b9375a1b9c53ad7b78180de37611}"
-PKG_VER="${PKG_VER:-1.11.5-2}"
+PKG_VER="${PKG_VER:-1.11.5-3}"
 PREFIX="/usr/local/freeswitch"
 BUILD_ROOT="/tmp/fs-build"
 STAGE="/tmp/fs-pkg"
@@ -59,6 +59,13 @@ popd
 echo "=== Building FreeSWITCH ($FS_TAG) ==="
 git clone --depth 1 --branch "$FS_TAG" https://github.com/signalwire/freeswitch.git "$BUILD_ROOT/freeswitch"
 pushd "$BUILD_ROOT/freeswitch"
+for p in "$ROOT"/patches/*.patch; do
+  if [ -f "$p" ]; then
+    echo "=== Applying patch: $(basename "$p") ==="
+    git apply --check "$p"
+    git apply "$p"
+  fi
+done
 ./bootstrap.sh -j
 cp "$ROOT/modules.conf" ./modules.conf
 ./configure --prefix="$PREFIX" --disable-static
