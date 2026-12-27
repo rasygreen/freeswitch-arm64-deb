@@ -23,7 +23,7 @@ apt-get install -y --no-install-recommends \
   libssl-dev libcurl4-openssl-dev libsqlite3-dev libpcre2-dev \
   libspeex-dev libspeexdsp-dev libldns-dev libedit-dev libsndfile1-dev \
   libopus-dev libtiff-dev libjpeg-dev libjbig-dev liblzma-dev uuid-dev zlib1g-dev \
-  libminiupnpc-dev
+  libminiupnpc-dev libsrtp2-dev libnatpmp-dev
 
 rm -rf "$BUILD_ROOT" "$STAGE" "$PREFIX" "$DIST"
 mkdir -p "$BUILD_ROOT" "$PREFIX" "$DIST"
