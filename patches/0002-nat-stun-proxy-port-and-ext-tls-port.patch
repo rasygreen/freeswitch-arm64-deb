@@ -1,6 +1,8 @@
---- a/src/mod/endpoints/mod_sofia/mod_sofia.h	2026-12-27 22:45:40.059364941 +0800
-+++ b/src/mod/endpoints/mod_sofia/mod_sofia.h	2026-12-27 22:45:40.178380242 +0800
-@@ -686,6 +686,7 @@
+diff --git a/src/mod/endpoints/mod_sofia/mod_sofia.h b/src/mod/endpoints/mod_sofia/mod_sofia.h
+index 433fff5..487c994 100644
+--- a/src/mod/endpoints/mod_sofia/mod_sofia.h
++++ b/src/mod/endpoints/mod_sofia/mod_sofia.h
+@@ -686,6 +686,7 @@ struct sofia_profile {
  	switch_port_t sip_port;
  	switch_port_t extsipport;
  	switch_port_t tls_sip_port;
@@ -8,9 +10,54 @@
  	char *tls_ciphers;
  	int tls_version;
  	unsigned int tls_timeout;
---- a/src/mod/endpoints/mod_sofia/sofia.c	2026-12-27 22:45:40.062790680 +0800
-+++ b/src/mod/endpoints/mod_sofia/sofia.c	2026-12-27 22:45:40.179168868 +0800
-@@ -4351,20 +4351,24 @@
+diff --git a/src/mod/endpoints/mod_sofia/sofia.c b/src/mod/endpoints/mod_sofia/sofia.c
+index a6757ce..336108e 100644
+--- a/src/mod/endpoints/mod_sofia/sofia.c
++++ b/src/mod/endpoints/mod_sofia/sofia.c
+@@ -4193,34 +4193,38 @@ static void parse_gateways(sofia_profile_t *profile, switch_xml_t gateways_tag,
+ 			}
+ 
+ 			if (extension_in_contact) {
++				switch_port_t gw_tls_port = (profile->ext_tls_sip_port && profile->extsipip && !strcmp(sipip, profile->extsipip)) ?
++					profile->ext_tls_sip_port : profile->tls_sip_port;
+ 				if (rfc_5626) {
+ 					format = strchr(sipip, ':') ? "<sip:%s@[%s]:%d%s>%s" : "<sip:%s@%s:%d%s>%s";
+ 					gateway->register_contact = switch_core_sprintf(gateway->pool, format, extension,
+ 							sipip,
+ 							sofia_glue_transport_has_tls(gateway->register_transport) ?
+-							profile->tls_sip_port : profile->extsipport, params, str_rfc_5626);
++							gw_tls_port : profile->extsipport, params, str_rfc_5626);
+ 
+ 				} else {
+ 					format = strchr(sipip, ':') ? "<sip:%s@[%s]:%d%s>" : "<sip:%s@%s:%d%s>";
+ 					gateway->register_contact = switch_core_sprintf(gateway->pool, format, extension,
+ 							sipip,
+ 							sofia_glue_transport_has_tls(gateway->register_transport) ?
+-							profile->tls_sip_port : profile->extsipport, params);
++							gw_tls_port : profile->extsipport, params);
+ 				}
+ 			} else {
++				switch_port_t gw_tls_port = (profile->ext_tls_sip_port && profile->extsipip && !strcmp(sipip, profile->extsipip)) ?
++					profile->ext_tls_sip_port : profile->tls_sip_port;
+ 				if (rfc_5626) {
+ 					format = strchr(sipip, ':') ? "<sip:gw+%s@[%s]:%d%s>%s" : "<sip:gw+%s@%s:%d%s>%s";
+ 					gateway->register_contact = switch_core_sprintf(gateway->pool, format, gateway->name,
+ 							sipip,
+ 							sofia_glue_transport_has_tls(gateway->register_transport) ?
+-							profile->tls_sip_port : profile->extsipport, params, str_rfc_5626);
++							gw_tls_port : profile->extsipport, params, str_rfc_5626);
+ 
+ 				} else {
+ 					format = strchr(sipip, ':') ? "<sip:gw+%s@[%s]:%d%s>" : "<sip:gw+%s@%s:%d%s>";
+ 					gateway->register_contact = switch_core_sprintf(gateway->pool, format, gateway->name,
+ 							sipip,
+ 							sofia_glue_transport_has_tls(gateway->register_transport) ?
+-							profile->tls_sip_port : profile->extsipport, params);
++							gw_tls_port : profile->extsipport, params);
+ 
+ 				}
+ 			}
+@@ -4351,20 +4355,24 @@ static void config_sofia_profile_urls(sofia_profile_t * profile)
  			profile->tls_sip_port = (switch_port_t) atoi(SOFIA_DEFAULT_TLS_PORT);
  		}
  
@@ -42,7 +89,7 @@
  			profile->tls_bindurl =
  				switch_core_sprintf(profile->pool,
  									"sips:%s@%s%s%s:%d;maddr=%s",
-@@ -5266,6 +5270,9 @@
+@@ -5266,6 +5274,9 @@ switch_status_t config_sofia(sofia_config_t reload, char *profile_name)
  					} else if (!strcasecmp(var, "ext-sip-port") && val) {
  						int tmp = atoi(val);
  						if (tmp > 0) profile->extsipport = (switch_port_t)tmp;
@@ -52,9 +99,115 @@
  					} else if (!strcasecmp(var, "ext-sip-ip")) {
  						if (!zstr(val)) {
  							char *ip = mod_sofia_globals.guess_ip;
---- a/src/mod/endpoints/mod_sofia/sofia_glue.c	2026-12-27 22:45:40.066699548 +0800
-+++ b/src/mod/endpoints/mod_sofia/sofia_glue.c	2026-12-27 22:45:40.179828655 +0800
-@@ -773,7 +773,7 @@
+diff --git a/src/mod/endpoints/mod_sofia/sofia_glue.c b/src/mod/endpoints/mod_sofia/sofia_glue.c
+index d490ebd..743cb4a 100644
+--- a/src/mod/endpoints/mod_sofia/sofia_glue.c
++++ b/src/mod/endpoints/mod_sofia/sofia_glue.c
+@@ -227,40 +227,81 @@ switch_status_t sofia_glue_ext_address_lookup(sofia_profile_t *profile, char **i
+ 	if (!strncasecmp(sourceip, "host:", 5)) {
+ 		status = (*ip = switch_stun_host_lookup(sourceip + 5, pool)) ? SWITCH_STATUS_SUCCESS : SWITCH_STATUS_FALSE;
+ 	} else if (!strncasecmp(sourceip, "stun:", 5)) {
+-		char *p;
++		char *servers[16] = { 0 };
++		int argc, r, i, rounds;
++		char *orig_ip = *ip;
++		switch_port_t orig_port = *port;
+ 
+ 		stun_ip = strdup(sourceip + 5);
+-
+ 		switch_assert(stun_ip);
+ 
+-		if ((p = strchr(stun_ip, ':'))) {
+-			int iport;
+-			*p++ = '\0';
+-			iport = atoi(p);
+-			if (iport > 0 && iport < 0xFFFF) {
+-				stun_port = (switch_port_t) iport;
+-			}
+-		}
+-
+-		if (zstr(stun_ip)) {
++		argc = switch_separate_string(stun_ip, ',', servers, 16);
++		if (argc < 1) {
+ 			switch_log_printf(SWITCH_CHANNEL_LOG, SWITCH_LOG_ERROR, "STUN Failed! NO STUN SERVER\n");
+ 			goto out;
+ 		}
+ 
++		rounds = (argc > 1) ? 2 : 5;
+ 
+-        for (x = 0; x < 5; x++) {
+-            if ((status = switch_stun_lookup(ip, port, stun_ip, stun_port, &error, pool)) != SWITCH_STATUS_SUCCESS) {
+-                switch_yield(100000);
+-            } else {
+-				break;
+-            }
+-        }
++		for (r = 0; r < rounds && status != SWITCH_STATUS_SUCCESS; r++) {
++			for (i = 0; i < argc; i++) {
++				char *s = servers[i];
++				char *p;
++				char host_buf[256] = "";
++				switch_port_t cur_port = SWITCH_STUN_DEFAULT_PORT;
++
++				if (!s) {
++					continue;
++				}
++				while (*s == ' ' || *s == '\t') {
++					s++;
++				}
++				p = s + strlen(s);
++				while (p > s && (p[-1] == ' ' || p[-1] == '\t')) {
++					*--p = '\0';
++				}
++				if (!strncasecmp(s, "stun:", 5)) {
++					s += 5;
++				}
++				if (zstr(s)) {
++					continue;
++				}
++
++				switch_copy_string(host_buf, s, sizeof(host_buf));
++				if ((p = strchr(host_buf, ':'))) {
++					int iport;
++					*p++ = '\0';
++					iport = atoi(p);
++					if (iport > 0 && iport < 0xFFFF) {
++						cur_port = (switch_port_t) iport;
++					}
++				}
++				if (zstr(host_buf)) {
++					continue;
++				}
++
++				*ip = orig_ip;
++				*port = orig_port;
++				error = "";
++
++				if ((status = switch_stun_lookup(ip, port, host_buf, cur_port, &error, pool)) == SWITCH_STATUS_SUCCESS && *ip) {
++					switch_log_printf(SWITCH_CHANNEL_LOG, SWITCH_LOG_DEBUG, "STUN Success [%s]:[%d] via %s:%d\n", *ip, *port, host_buf, cur_port);
++					break;
++				}
++
++				status = SWITCH_STATUS_FALSE;
++				switch_log_printf(SWITCH_CHANNEL_LOG, SWITCH_LOG_WARNING, "STUN attempt failed on %s:%d [%s]\n", host_buf, cur_port, error);
++			}
++			if (status != SWITCH_STATUS_SUCCESS && r + 1 < rounds) {
++				switch_yield(100000);
++			}
++		}
+ 
+-		if (!*ip) {
+-			switch_log_printf(SWITCH_CHANNEL_LOG, SWITCH_LOG_ERROR, "STUN Failed! No IP returned\n");
++		if (status != SWITCH_STATUS_SUCCESS || !*ip) {
++			switch_log_printf(SWITCH_CHANNEL_LOG, SWITCH_LOG_ERROR, "STUN Failed! [%s] [%s]\n", sourceip + 5, error);
++			status = SWITCH_STATUS_FALSE;
+ 			goto out;
+ 		}
+-		switch_log_printf(SWITCH_CHANNEL_LOG, SWITCH_LOG_DEBUG, "STUN Success [%s]:[%d]\n", *ip, *port);
+ 		status = SWITCH_STATUS_SUCCESS;
+ 	} else {
+ 		*ip = (char *) sourceip;
+@@ -773,7 +814,7 @@ const char *sofia_glue_transport2str(const sofia_transport_t tp)
  char *sofia_glue_create_external_via(switch_core_session_t *session, sofia_profile_t *profile, sofia_transport_t transport)
  {
  	return sofia_glue_create_via(session, profile->extsipip, (sofia_glue_transport_has_tls(transport))
@@ -63,7 +216,7 @@
  }
  
  char *sofia_glue_create_via(switch_core_session_t *session, const char *ip, switch_port_t port, sofia_transport_t transport)
-@@ -1312,7 +1312,7 @@
+@@ -1312,7 +1353,7 @@ switch_status_t sofia_glue_do_invite(switch_core_session_t *session)
  
  				if (sofia_glue_transport_has_tls(tech_pvt->transport)) {
  					tech_pvt->invite_contact = switch_core_session_sprintf(session, "sip:%s@%s%s%s:%d", contact,
@@ -72,37 +225,11 @@
  				} else {
  					tech_pvt->invite_contact = switch_core_session_sprintf(session, "sip:%s@%s%s%s:%d", contact,
  																		   ipv6 ? "[" : "", ip_addr, ipv6 ? "]" : "", tech_pvt->profile->extsipport);
---- a/src/switch_core_media.c	2026-12-27 22:45:40.126050693 +0800
-+++ b/src/switch_core_media.c	2026-12-27 22:45:40.177185099 +0800
-@@ -8260,7 +8260,15 @@
- 
- 	if (zstr(smh->mparams->remote_ip)) { /* no remote_ip, we're originating */
- 		if (!zstr(smh->mparams->extrtpip)) { /* and we've got an ext-rtp-ip, eg, from verto config */
--			use_ip = smh->mparams->extrtpip; /* let's use it for composing local sdp to send to client */
-+			if (!strncasecmp(smh->mparams->extrtpip, "stun:", 5) || !strncasecmp(smh->mparams->extrtpip, "host:", 5)) {
-+				if (switch_core_media_ext_address_lookup(session, &lookup_rtpip, &sdp_port, smh->mparams->extrtpip) == SWITCH_STATUS_SUCCESS && lookup_rtpip) {
-+					use_ip = lookup_rtpip;
-+				} else {
-+					use_ip = smh->mparams->rtpip;
-+				}
-+			} else {
-+				use_ip = smh->mparams->extrtpip; /* let's use it for composing local sdp to send to client */
-+			}
- 			/*
- 			switch_log_printf(SWITCH_CHANNEL_SESSION_LOG(session), SWITCH_LOG_ERROR,
- 						"%s will use %s instead of %s in SDP, because we're originating and we have an ext-rtp-ip setting\n",
-@@ -12052,7 +12060,7 @@
- 	}
- 
- 	new_sdp = switch_core_session_alloc(session, len);
--	switch_snprintf(port_buf, sizeof(port_buf), "%u", a_engine->local_sdp_port);
-+	switch_snprintf(port_buf, sizeof(port_buf), "%u", a_engine->adv_sdp_port ? a_engine->adv_sdp_port : a_engine->local_sdp_port);
- 
- 
- 	p = smh->mparams->local_sdp_str;
---- a/src/mod/endpoints/mod_sofia/sofia_reg.c	2026-12-27 23:55:00.000000000 +0800
-+++ b/src/mod/endpoints/mod_sofia/sofia_reg.c	2026-12-27 23:55:00.000000000 +0800
-@@ -615,6 +615,10 @@
+diff --git a/src/mod/endpoints/mod_sofia/sofia_reg.c b/src/mod/endpoints/mod_sofia/sofia_reg.c
+index ccd42bf..41a7b9a 100644
+--- a/src/mod/endpoints/mod_sofia/sofia_reg.c
++++ b/src/mod/endpoints/mod_sofia/sofia_reg.c
+@@ -615,6 +615,10 @@ int sofia_reg_nat_callback(void *pArg, int argc, char **argv, char **columnNames
  	sofia_destination_t *dst = NULL;
  	switch_uuid_t uuid;
  	sofia_private_t *pvt;
@@ -113,7 +240,7 @@
  
  	switch_snprintf(to, sizeof(to), "sip:%s@%s", argv[1], argv[2]);
  
-@@ -627,7 +631,25 @@
+@@ -627,7 +631,25 @@ int sofia_reg_nat_callback(void *pArg, int argc, char **argv, char **columnNames
  	dst = sofia_glue_get_destination(argv[3]);
  	switch_assert(dst);
  
@@ -140,7 +267,7 @@
  					SIPTAG_CALL_ID_STR(call_id), TAG_END());
  
  	pvt = malloc(sizeof(*pvt));
-@@ -641,8 +663,11 @@
+@@ -641,8 +663,11 @@ int sofia_reg_nat_callback(void *pArg, int argc, char **argv, char **columnNames
  	nua_options(nh,
  				NTATAG_SIP_T2(5000),
  				NTATAG_SIP_T4(10000),
@@ -152,3 +279,187 @@
  	sofia_glue_free_destination(dst);
  
  	return 0;
+diff --git a/src/switch_core_media.c b/src/switch_core_media.c
+index feceee9..674868b 100644
+--- a/src/switch_core_media.c
++++ b/src/switch_core_media.c
+@@ -8098,47 +8098,93 @@ SWITCH_DECLARE(switch_status_t) switch_core_media_ext_address_lookup(switch_core
+ 	if (!strncasecmp(sourceip, "host:", 5)) {
+ 		status = (*ip = switch_stun_host_lookup(sourceip + 5, pool)) ? SWITCH_STATUS_SUCCESS : SWITCH_STATUS_FALSE;
+ 	} else if (!strncasecmp(sourceip, "stun:", 5)) {
+-		char *p;
++		char *servers[16] = { 0 };
++		int argc, r, i, rounds;
++		char *orig_ip = *ip;
++		char win_host[256] = "";
++		switch_port_t win_port = SWITCH_STUN_DEFAULT_PORT;
+ 
+ 		stun_ip = strdup(sourceip + 5);
+-
+-		if ((p = strchr(stun_ip, ':'))) {
+-			int iport;
+-			*p++ = '\0';
+-			iport = atoi(p);
+-			if (iport > 0 && iport < 0xFFFF) {
+-				stun_port = (switch_port_t) iport;
+-			}
++		if (!stun_ip) {
++			goto out;
+ 		}
+ 
+-		if (zstr(stun_ip)) {
++		argc = switch_separate_string(stun_ip, ',', servers, 16);
++		if (argc < 1) {
+ 			switch_log_printf(SWITCH_CHANNEL_LOG, SWITCH_LOG_ERROR, "STUN Failed! NO STUN SERVER\n");
+ 			goto out;
+ 		}
+ 
+-		for (x = 0; x < 5; x++) {
+-			if ((status = switch_stun_lookup(ip, port, stun_ip, stun_port, &error, pool)) != SWITCH_STATUS_SUCCESS) {
++		rounds = (argc > 1) ? 2 : 5;
++
++		for (r = 0; r < rounds && status != SWITCH_STATUS_SUCCESS; r++) {
++			for (i = 0; i < argc; i++) {
++				char *s = servers[i];
++				char *p;
++				char host_buf[256] = "";
++				switch_port_t cur_port = SWITCH_STUN_DEFAULT_PORT;
++
++				if (!s) {
++					continue;
++				}
++				while (*s == ' ' || *s == '\t') {
++					s++;
++				}
++				p = s + strlen(s);
++				while (p > s && (p[-1] == ' ' || p[-1] == '\t')) {
++					*--p = '\0';
++				}
++				if (!strncasecmp(s, "stun:", 5)) {
++					s += 5;
++				}
++				if (zstr(s)) {
++					continue;
++				}
++
++				switch_copy_string(host_buf, s, sizeof(host_buf));
++				if ((p = strchr(host_buf, ':'))) {
++					int iport;
++					*p++ = '\0';
++					iport = atoi(p);
++					if (iport > 0 && iport < 0xFFFF) {
++						cur_port = (switch_port_t) iport;
++					}
++				}
++				if (zstr(host_buf)) {
++					continue;
++				}
++
++				*ip = orig_ip;
++				*port = myport;
++				error = "";
++
++				if ((status = switch_stun_lookup(ip, port, host_buf, cur_port, &error, pool)) == SWITCH_STATUS_SUCCESS && *ip) {
++					switch_copy_string(win_host, host_buf, sizeof(win_host));
++					win_port = cur_port;
++					break;
++				}
++
++				status = SWITCH_STATUS_FALSE;
++				switch_log_printf(SWITCH_CHANNEL_LOG, SWITCH_LOG_WARNING, "STUN attempt failed on %s:%d [%s]\n", host_buf, cur_port, error);
++			}
++			if (status != SWITCH_STATUS_SUCCESS && r + 1 < rounds) {
+ 				switch_yield(100000);
+-			} else {
+-				break;
+ 			}
+ 		}
+-		if (status != SWITCH_STATUS_SUCCESS) {
+-			switch_log_printf(SWITCH_CHANNEL_LOG, SWITCH_LOG_ERROR, "STUN Failed! %s:%d [%s]\n", stun_ip, stun_port, error);
+-			goto out;
+-		}
+-		if (!*ip) {
+-			switch_log_printf(SWITCH_CHANNEL_LOG, SWITCH_LOG_ERROR, "STUN Failed! No IP returned\n");
++
++		if (status != SWITCH_STATUS_SUCCESS || !*ip) {
++			switch_log_printf(SWITCH_CHANNEL_LOG, SWITCH_LOG_ERROR, "STUN Failed! [%s] [%s]\n", sourceip + 5, error);
++			status = SWITCH_STATUS_FALSE;
+ 			goto out;
+ 		}
+-		switch_log_printf(SWITCH_CHANNEL_LOG, SWITCH_LOG_DEBUG, "STUN Success [%s]:[%d]\n", *ip, *port);
++		switch_log_printf(SWITCH_CHANNEL_LOG, SWITCH_LOG_DEBUG, "STUN Success [%s]:[%d] via %s:%d\n", *ip, *port, win_host, win_port);
+ 		status = SWITCH_STATUS_SUCCESS;
+ 
+ 		if (myport == *port && !strcmp(*ip, smh->mparams->rtpip)) {
+ 			switch_log_printf(SWITCH_CHANNEL_LOG, SWITCH_LOG_DEBUG, "STUN Not Required ip and port match. [%s]:[%d]\n", *ip, *port);
+ 		} else {
+-			smh->mparams->stun_ip = switch_core_session_strdup(session, stun_ip);
+-			smh->mparams->stun_port = stun_port;
++			smh->mparams->stun_ip = switch_core_session_strdup(session, win_host);
++			smh->mparams->stun_port = win_port;
+ 			smh->mparams->stun_flags |= STUN_FLAG_SET;
+ 		}
+ 	} else {
+@@ -8260,7 +8306,15 @@ SWITCH_DECLARE(switch_status_t) switch_core_media_choose_port(switch_core_sessio
+ 
+ 	if (zstr(smh->mparams->remote_ip)) { /* no remote_ip, we're originating */
+ 		if (!zstr(smh->mparams->extrtpip)) { /* and we've got an ext-rtp-ip, eg, from verto config */
+-			use_ip = smh->mparams->extrtpip; /* let's use it for composing local sdp to send to client */
++			if (!strncasecmp(smh->mparams->extrtpip, "stun:", 5) || !strncasecmp(smh->mparams->extrtpip, "host:", 5)) {
++				if (switch_core_media_ext_address_lookup(session, &lookup_rtpip, &sdp_port, smh->mparams->extrtpip) == SWITCH_STATUS_SUCCESS && lookup_rtpip) {
++					use_ip = lookup_rtpip;
++				} else {
++					use_ip = smh->mparams->rtpip;
++				}
++			} else {
++				use_ip = smh->mparams->extrtpip; /* let's use it for composing local sdp to send to client */
++			}
+ 			/*
+ 			switch_log_printf(SWITCH_CHANNEL_SESSION_LOG(session), SWITCH_LOG_ERROR,
+ 						"%s will use %s instead of %s in SDP, because we're originating and we have an ext-rtp-ip setting\n",
+@@ -12070,7 +12124,7 @@ SWITCH_DECLARE(void) switch_core_media_patch_sdp(switch_core_session_t *session)
+ 	}
+ 
+ 	new_sdp = switch_core_session_alloc(session, len);
+-	switch_snprintf(port_buf, sizeof(port_buf), "%u", a_engine->local_sdp_port);
++	switch_snprintf(port_buf, sizeof(port_buf), "%u", a_engine->adv_sdp_port ? a_engine->adv_sdp_port : a_engine->local_sdp_port);
+ 
+ 
+ 	p = smh->mparams->local_sdp_str;
+@@ -12223,7 +12277,7 @@ SWITCH_DECLARE(void) switch_core_media_patch_sdp(switch_core_session_t *session)
+ 														 SWITCH_TRUE);
+ 				v_engine->cur_payload_map = pmap;
+ 
+-				switch_snprintf(vport_buf, sizeof(vport_buf), "%u", v_engine->adv_sdp_port);
++				switch_snprintf(vport_buf, sizeof(vport_buf), "%u", v_engine->adv_sdp_port ? v_engine->adv_sdp_port : v_engine->local_sdp_port);
+ 
+ 				if (switch_channel_media_ready(session->channel) && !switch_rtp_ready(v_engine->rtp_session)) {
+ 					switch_channel_set_flag(session->channel, CF_VIDEO_POSSIBLE);
+@@ -12286,7 +12340,7 @@ SWITCH_DECLARE(void) switch_core_media_patch_sdp(switch_core_session_t *session)
+ 														 SWITCH_TRUE);
+ 				t_engine->cur_payload_map = pmap;
+ 
+-				switch_snprintf(tport_buf, sizeof(tport_buf), "%u", t_engine->adv_sdp_port);
++				switch_snprintf(tport_buf, sizeof(tport_buf), "%u", t_engine->adv_sdp_port ? t_engine->adv_sdp_port : t_engine->local_sdp_port);
+ 
+ 				if (switch_channel_media_ready(session->channel) && !switch_rtp_ready(t_engine->rtp_session)) {
+ 					switch_channel_set_flag(session->channel, CF_TEXT_POSSIBLE);
+@@ -12332,6 +12386,18 @@ SWITCH_DECLARE(void) switch_core_media_patch_sdp(switch_core_session_t *session)
+ 			}
+ 
+ 			has_text++;
++		} else if (!strncmp("a=rtcp:", p, 7)) {
++			char *re = strchr(p, '\n');
++			if (re) {
++				if (re >= pe) {
++					bad = 22;
++					goto end;
++				}
++				p = re + 1;
++			} else {
++				p = pe;
++			}
++			continue;
+ 		}
+ 
+ 

@@ -1,6 +1,8 @@
---- a/src/include/switch_types.h	2026-12-27 21:44:37.021750004 +0800
-+++ b/src/include/switch_types.h	2026-12-27 21:44:37.080968813 +0800
-@@ -823,6 +823,7 @@
+diff --git a/src/include/switch_types.h b/src/include/switch_types.h
+index 2d165b1..aecd9ef 100644
+--- a/src/include/switch_types.h
++++ b/src/include/switch_types.h
+@@ -823,6 +823,7 @@ typedef enum {
  	SWITCH_RTP_FLAG_SECURE_SEND_RESET,
  	SWITCH_RTP_FLAG_SECURE_RECV_RESET,
  	SWITCH_RTP_FLAG_PROXY_MEDIA,
@@ -8,9 +10,12 @@
  	SWITCH_RTP_FLAG_SHUTDOWN,
  	SWITCH_RTP_FLAG_FLUSH,
  	SWITCH_RTP_FLAG_AUTOFLUSH,
---- a/src/switch_core_media.c	2026-12-27 21:44:37.025390896 +0800
-+++ b/src/switch_core_media.c	2026-12-27 21:44:37.085036924 +0800
-@@ -8766,8 +8766,15 @@
+diff --git a/src/switch_core_media.c b/src/switch_core_media.c
+index 3de3469..feceee9 100644
+--- a/src/switch_core_media.c
++++ b/src/switch_core_media.c
+@@ -8765,9 +8765,16 @@ SWITCH_DECLARE(switch_status_t) switch_core_media_activate_rtp(switch_core_sessi
+ 	if (switch_channel_test_flag(session->channel, CF_PROXY_MEDIA)) {
  		switch_core_media_proxy_remote_addr(session, NULL);
  
 +		if (a_engine->smode == SWITCH_MEDIA_FLOW_DISABLED) {
@@ -26,7 +31,14 @@
  
  		if (!switch_media_handle_test_media_flag(smh, SCMF_DISABLE_RTP_AUTOADJ) && !switch_channel_test_flag(session->channel, CF_AVPF) &&
  			!((val = switch_channel_get_variable(session->channel, "disable_rtp_auto_adjust")) && switch_true(val))) {
-@@ -9153,6 +9156,9 @@
+@@ -9150,9 +9157,16 @@ SWITCH_DECLARE(switch_status_t) switch_core_media_activate_rtp(switch_core_sessi
+ 			if (switch_channel_test_flag(session->channel, CF_PROXY_MEDIA)) {
+ 				switch_core_media_proxy_remote_addr(session, NULL);
+ 
++				if (t_engine->smode == SWITCH_MEDIA_FLOW_DISABLED) {
++					switch_core_media_set_smode(session, SWITCH_MEDIA_TYPE_TEXT, SWITCH_MEDIA_FLOW_SENDRECV, SDP_OFFER);
++				}
++
  				memset(flags, 0, sizeof(flags));
  				flags[SWITCH_RTP_FLAG_PROXY_MEDIA]++;
  				flags[SWITCH_RTP_FLAG_DATAWAIT]++;
@@ -36,7 +48,24 @@
  
  				if (!switch_media_handle_test_media_flag(smh, SCMF_DISABLE_RTP_AUTOADJ) && !switch_channel_test_flag(session->channel, CF_AVPF) &&
  					!((val = switch_channel_get_variable(session->channel, "disable_rtp_auto_adjust")) && switch_true(val))) {
-@@ -9455,6 +9461,9 @@
+@@ -9195,6 +9209,9 @@ SWITCH_DECLARE(switch_status_t) switch_core_media_activate_rtp(switch_core_sessi
+ 
+ 			if (switch_channel_test_flag(session->channel, CF_PROXY_MEDIA)) {
+ 				flags[SWITCH_RTP_FLAG_PROXY_MEDIA]++;
++				if ((val = switch_channel_get_variable(session->channel, "proxy_media_raw")) && switch_true(val)) {
++					flags[SWITCH_RTP_FLAG_PROXY_MEDIA_RAW]++;
++				}
+ 			}
+ 			//TEXT switch_core_media_set_text_codec(session, 0);
+ 
+@@ -9452,9 +9469,16 @@ SWITCH_DECLARE(switch_status_t) switch_core_media_activate_rtp(switch_core_sessi
+ 			if (switch_channel_test_flag(session->channel, CF_PROXY_MEDIA)) {
+ 				switch_core_media_proxy_remote_addr(session, NULL);
+ 
++				if (v_engine->smode == SWITCH_MEDIA_FLOW_DISABLED) {
++					switch_core_media_set_smode(session, SWITCH_MEDIA_TYPE_VIDEO, SWITCH_MEDIA_FLOW_SENDRECV, SDP_OFFER);
++				}
++
  				memset(flags, 0, sizeof(flags));
  				flags[SWITCH_RTP_FLAG_PROXY_MEDIA]++;
  				flags[SWITCH_RTP_FLAG_DATAWAIT]++;
@@ -46,9 +75,21 @@
  
  				if (!switch_media_handle_test_media_flag(smh, SCMF_DISABLE_RTP_AUTOADJ) && !switch_channel_test_flag(session->channel, CF_AVPF) &&
  					!((val = switch_channel_get_variable(session->channel, "disable_rtp_auto_adjust")) && switch_true(val))) {
---- a/src/switch_rtp.c	2026-12-27 21:44:37.029011591 +0800
-+++ b/src/switch_rtp.c	2026-12-27 21:44:37.086427829 +0800
-@@ -6257,6 +6257,7 @@
+@@ -9497,6 +9521,9 @@ SWITCH_DECLARE(switch_status_t) switch_core_media_activate_rtp(switch_core_sessi
+ 
+ 			if (switch_channel_test_flag(session->channel, CF_PROXY_MEDIA)) {
+ 				flags[SWITCH_RTP_FLAG_PROXY_MEDIA]++;
++				if ((val = switch_channel_get_variable(session->channel, "proxy_media_raw")) && switch_true(val)) {
++					flags[SWITCH_RTP_FLAG_PROXY_MEDIA_RAW]++;
++				}
+ 			}
+ 			switch_core_media_set_video_codec(session, 0);
+ 
+diff --git a/src/switch_rtp.c b/src/switch_rtp.c
+index 804f460..982f8e9 100644
+--- a/src/switch_rtp.c
++++ b/src/switch_rtp.c
+@@ -6257,6 +6257,7 @@ static switch_status_t read_rtp_packet(switch_rtp_t *rtp_session, switch_size_t
  	switch_size_t xcheck_jitter = 0;
  	int tries = 0;
  	int block = 0;
@@ -56,7 +97,7 @@
  
  	switch_assert(bytes);
   more:
-@@ -6305,6 +6306,7 @@
+@@ -6305,6 +6306,7 @@ static switch_status_t read_rtp_packet(switch_rtp_t *rtp_session, switch_size_t
  	rtp_session->has_ice = 0;
  	rtp_session->has_rtcp = 0;
  	rtp_session->has_dtls = 0;
@@ -64,20 +105,33 @@
  
  	switch_mutex_lock(rtp_session->ice_mutex);
  	if (rtp_session->dtls) {
-@@ -6379,6 +6381,12 @@
- 				}
+@@ -6323,6 +6325,12 @@ static switch_status_t read_rtp_packet(switch_rtp_t *rtp_session, switch_size_t
+ 	}
+ 
+ 	if (*bytes) {
++		if (*bytes == sizeof(uint32_t) && *((uint32_t *) &rtp_session->recv_msg) == UINT_MAX &&
++		    (rtp_session->flags[SWITCH_RTP_FLAG_BREAK] || !rtp_session->flags[SWITCH_RTP_FLAG_IO] ||
++		     switch_cmp_addr(rtp_session->from_addr, rtp_session->local_addr, SWITCH_TRUE))) {
++			return SWITCH_STATUS_BREAK;
++		}
++
+ 		b = (unsigned char *) &rtp_session->recv_msg;
+ 
+ 		/* version 2 probably rtp */
+@@ -6380,6 +6388,12 @@ static switch_status_t read_rtp_packet(switch_rtp_t *rtp_session, switch_size_t
  			}
  		}
-+
+ 
 +		if (rtp_session->flags[SWITCH_RTP_FLAG_PROXY_MEDIA_RAW] &&
-+		    *bytes >= 16 && b[0] == 0x10 &&
++		    *bytes >= 16 && b[0] == 0x10 && b[1] == 0x00 &&
 +		    b[4] == 'Z' && b[5] == 'R' && b[6] == 'T' && b[7] == 'P') {
 +			is_proxy_zrtp = 1;
 +		}
- 
++
  		if ((!using_ice(rtp_session) && !(rtp_session->rtp_bugs & RTP_BUG_ACCEPT_ANY_PACKETS)) || using_ice(rtp_session)) {
  
-@@ -6468,7 +6476,8 @@
+ 			if (!switch_cmp_addr(rtp_session->from_addr, rtp_session->remote_addr, SWITCH_FALSE)) {
+@@ -6468,7 +6482,8 @@ static switch_status_t read_rtp_packet(switch_rtp_t *rtp_session, switch_size_t
  					return SWITCH_STATUS_NOOP;
  				}
  
@@ -87,7 +141,7 @@
  					/* we don't want any other non-rtp packet at all. Ignore it! */
  					switch_rtp_inject_dos_check(rtp_session, &rtp_session->inject_dos.unknown, SWITCH_FALSE);
  					switch_rtp_inject_dos_wipe_recv_msg(rtp_session, bytes);
-@@ -6497,7 +6506,7 @@
+@@ -6497,7 +6512,7 @@ static switch_status_t read_rtp_packet(switch_rtp_t *rtp_session, switch_size_t
  			}
  		}
  
@@ -96,7 +150,7 @@
  			rtp_session->missed_count = 0;
  			switch_cp_addr(rtp_session->rtp_from_addr, rtp_session->from_addr);
  		}
-@@ -6663,7 +6672,7 @@
+@@ -6663,7 +6678,7 @@ static switch_status_t read_rtp_packet(switch_rtp_t *rtp_session, switch_size_t
  
  	switch_mutex_unlock(rtp_session->ice_mutex);
  
@@ -105,7 +159,7 @@
  		rtp_session->hot_hits = 0;
  		block = 1;
  		*bytes = 0;
-@@ -6955,7 +6964,7 @@
+@@ -6955,7 +6970,7 @@ static switch_status_t read_rtp_packet(switch_rtp_t *rtp_session, switch_size_t
  
  	}
  
@@ -114,7 +168,27 @@
  		uint32_t read_ssrc = ntohl(rtp_session->last_rtp_hdr.ssrc);
  
  		if (rtp_session->flags[SWITCH_RTP_FLAG_PROXY_MEDIA] || rtp_session->flags[SWITCH_RTP_FLAG_UDPTL]) {
-@@ -9370,7 +9379,9 @@
+@@ -7941,7 +7956,7 @@ static int rtp_common_read(switch_rtp_t *rtp_session, switch_payload_t *payload_
+ 				}
+ 			}
+ 
+-			if ((io_flags & SWITCH_IO_FLAG_NOBLOCK)) {
++			if ((io_flags & SWITCH_IO_FLAG_NOBLOCK) || rtp_session->flags[SWITCH_RTP_FLAG_BREAK]) {
+ 				pt = 0;
+ 			}
+ 
+@@ -7955,7 +7970,9 @@ static int rtp_common_read(switch_rtp_t *rtp_session, switch_payload_t *payload_
+ 				return_cng_frame();
+ 			}
+ 
+-			if (rtp_session->flags[SWITCH_RTP_FLAG_VIDEO] && rtp_session->flags[SWITCH_RTP_FLAG_BREAK]) {
++			if ((rtp_session->flags[SWITCH_RTP_FLAG_VIDEO] ||
++			     (poll_status != SWITCH_STATUS_SUCCESS && rtp_session->flags[SWITCH_RTP_FLAG_PROXY_MEDIA])) &&
++			    rtp_session->flags[SWITCH_RTP_FLAG_BREAK]) {
+ 				switch_rtp_clear_flag(rtp_session, SWITCH_RTP_FLAG_BREAK);
+ 				bytes = 0;
+ 				reset_jitter_seq(rtp_session);
+@@ -9370,7 +9387,9 @@ SWITCH_DECLARE(int) switch_rtp_write_frame(switch_rtp_t *rtp_session, switch_fra
  
  		send_msg = frame->packet;
  
