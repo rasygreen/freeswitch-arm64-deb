@@ -4,11 +4,10 @@ Wants=network-online.target
 After=network-online.target
 
 [Service]
-Type=forking
-PIDFile=/usr/local/freeswitch/run/freeswitch.pid
+Type=simple
 User=freeswitch
 Group=freeswitch
-ExecStart=/usr/local/freeswitch/bin/freeswitch -ncwait -nonat
+ExecStart=/usr/local/freeswitch/bin/freeswitch -nf -nonat
 ExecStop=/usr/local/freeswitch/bin/freeswitch -stop
 Restart=on-failure
 RestartSec=5s

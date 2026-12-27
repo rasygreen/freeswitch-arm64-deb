@@ -66,8 +66,12 @@ make -j"$NPROC"
 make install
 popd
 
+echo "=== Installed layout ==="
+ls -la "$PREFIX"
+rm -f "$PREFIX/bin/switch_eavesdrop"
+
 echo "=== Stripping binaries and trimming build-only files ==="
-find "$PREFIX/bin" "$PREFIX/lib" "$PREFIX/mod" -type f 2>/dev/null | while read -r f; do
+find "$PREFIX/bin" "$PREFIX/lib" -type f 2>/dev/null | while read -r f; do
   if file "$f" | grep -q 'ELF'; then
     strip --strip-unneeded "$f" || true
   fi
@@ -78,10 +82,16 @@ rm -rf "$PREFIX/include" "$PREFIX/lib/pkgconfig"
 echo "=== Staging Debian package ==="
 mkdir -p "$STAGE/DEBIAN" "$STAGE/usr/local/bin" "$STAGE/usr/lib/systemd/system"
 cp -a "$PREFIX" "$STAGE/usr/local/freeswitch"
+if [ -d "$STAGE/usr/local/freeswitch/etc/freeswitch" ]; then
+  mv "$STAGE/usr/local/freeswitch/etc/freeswitch" "$STAGE/usr/local/freeswitch/etc/freeswitch-example"
+fi
 if [ -d "$STAGE/usr/local/freeswitch/conf" ]; then
   mv "$STAGE/usr/local/freeswitch/conf" "$STAGE/usr/local/freeswitch/conf-example"
 fi
 mkdir -p \
+  "$STAGE/usr/local/freeswitch/var/lib/freeswitch" \
+  "$STAGE/usr/local/freeswitch/var/log/freeswitch" \
+  "$STAGE/usr/local/freeswitch/var/run/freeswitch" \
   "$STAGE/usr/local/freeswitch/db" \
   "$STAGE/usr/local/freeswitch/log" \
   "$STAGE/usr/local/freeswitch/run" \
@@ -108,7 +118,7 @@ ELFS=(
 )
 while IFS= read -r -d '' f; do
   ELFS+=("$f")
-done < <(find "$PREFIX/lib" "$PREFIX/mod" -type f \( -name '*.so' -o -name '*.so.*' \) -print0)
+done < <(find "$PREFIX/lib" -type f \( -name '*.so' -o -name '*.so.*' \) -print0)
 
 pushd "$SHLIB_DIR" >/dev/null
 SHLIBS_DEP="$(dpkg-shlibdeps -O --ignore-missing-info -l"$PREFIX/lib" "${ELFS[@]}" | sed -n 's/^shlibs:Depends=//p')"
@@ -142,10 +152,13 @@ if [ "$1" = configure ]; then
   if ! getent passwd freeswitch >/dev/null 2>&1; then
     adduser --system --group --no-create-home --home /usr/local/freeswitch --shell /usr/sbin/nologin freeswitch
   fi
+  if [ ! -e /usr/local/freeswitch/etc/freeswitch ] && [ -d /usr/local/freeswitch/etc/freeswitch-example ]; then
+    cp -a /usr/local/freeswitch/etc/freeswitch-example /usr/local/freeswitch/etc/freeswitch
+  fi
   if [ ! -e /usr/local/freeswitch/conf ] && [ -d /usr/local/freeswitch/conf-example ]; then
     cp -a /usr/local/freeswitch/conf-example /usr/local/freeswitch/conf
   fi
-  for d in db log run storage recordings; do
+  for d in var/lib/freeswitch var/log/freeswitch var/run/freeswitch db log run storage recordings; do
     mkdir -p "/usr/local/freeswitch/$d"
     chown -R freeswitch:freeswitch "/usr/local/freeswitch/$d"
   done

@@ -62,14 +62,17 @@ jobs:
       - name: Verify binary, modules, and shared libraries
         run: |
           set -euo pipefail
+          MOD_DIR=/usr/local/freeswitch/lib/freeswitch/mod
           /usr/local/bin/freeswitch -version
-          ls -lh /usr/local/freeswitch/mod/
+          ls -la /usr/local/freeswitch
+          ls -la /usr/local/freeswitch/etc/freeswitch 2>/dev/null || ls -la /usr/local/freeswitch/conf 2>/dev/null || true
+          ls -lh "$MOD_DIR/"
           for m in mod_sofia.so mod_opus.so mod_spandsp.so mod_dptools.so mod_commands.so mod_dialplan_xml.so mod_event_socket.so; do
-            test -f "/usr/local/freeswitch/mod/$m"
+            test -f "$MOD_DIR/$m"
           done
-          if ldd /usr/local/freeswitch/bin/freeswitch /usr/local/freeswitch/mod/mod_sofia.so /usr/local/freeswitch/mod/mod_opus.so /usr/local/freeswitch/mod/mod_spandsp.so | grep -q "not found"; then
+          if ldd /usr/local/freeswitch/bin/freeswitch "$MOD_DIR/mod_sofia.so" "$MOD_DIR/mod_opus.so" "$MOD_DIR/mod_spandsp.so" | grep -q "not found"; then
             echo "Missing shared libraries detected!" >&2
-            ldd /usr/local/freeswitch/bin/freeswitch /usr/local/freeswitch/mod/mod_sofia.so /usr/local/freeswitch/mod/mod_opus.so /usr/local/freeswitch/mod/mod_spandsp.so
+            ldd /usr/local/freeswitch/bin/freeswitch "$MOD_DIR/mod_sofia.so" "$MOD_DIR/mod_opus.so" "$MOD_DIR/mod_spandsp.so"
             exit 1
           fi
           echo "All required modules and shared libraries verified."
