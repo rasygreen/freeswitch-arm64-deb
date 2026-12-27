@@ -12,7 +12,7 @@ on:
       pkg_ver:
         description: "Debian package version"
         required: false
-        default: "1.11.5-1"
+        default: "1.11.5-2"
 
 permissions:
   contents: read
@@ -24,7 +24,7 @@ jobs:
       image: debian:13
     env:
       FS_TAG: ${{ inputs.fs_tag || 'v1.11.5' }}
-      PKG_VER: ${{ inputs.pkg_ver || '1.11.5-1' }}
+      PKG_VER: ${{ inputs.pkg_ver || '1.11.5-2' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -67,12 +67,12 @@ jobs:
           ls -la /usr/local/freeswitch
           ls -la /usr/local/freeswitch/etc/freeswitch 2>/dev/null || ls -la /usr/local/freeswitch/conf 2>/dev/null || true
           ls -lh "$MOD_DIR/"
-          for m in mod_sofia.so mod_opus.so mod_spandsp.so mod_dptools.so mod_commands.so mod_dialplan_xml.so mod_event_socket.so; do
+          for m in mod_sofia.so mod_opus.so mod_spandsp.so mod_dptools.so mod_commands.so mod_dialplan_xml.so mod_event_socket.so mod_conference.so mod_voicemail.so mod_cdr_csv.so mod_db.so mod_say_zh.so; do
             test -f "$MOD_DIR/$m"
           done
-          if ldd /usr/local/freeswitch/bin/freeswitch "$MOD_DIR/mod_sofia.so" "$MOD_DIR/mod_opus.so" "$MOD_DIR/mod_spandsp.so" | grep -q "not found"; then
+          if ldd /usr/local/freeswitch/bin/freeswitch "$MOD_DIR/mod_sofia.so" "$MOD_DIR/mod_opus.so" "$MOD_DIR/mod_spandsp.so" "$MOD_DIR/mod_conference.so" "$MOD_DIR/mod_voicemail.so" "$MOD_DIR/mod_cdr_csv.so" "$MOD_DIR/mod_db.so" "$MOD_DIR/mod_say_zh.so" | grep -q "not found"; then
             echo "Missing shared libraries detected!" >&2
-            ldd /usr/local/freeswitch/bin/freeswitch "$MOD_DIR/mod_sofia.so" "$MOD_DIR/mod_opus.so" "$MOD_DIR/mod_spandsp.so"
+            ldd /usr/local/freeswitch/bin/freeswitch "$MOD_DIR/mod_sofia.so" "$MOD_DIR/mod_opus.so" "$MOD_DIR/mod_spandsp.so" "$MOD_DIR/mod_conference.so" "$MOD_DIR/mod_voicemail.so" "$MOD_DIR/mod_cdr_csv.so" "$MOD_DIR/mod_db.so" "$MOD_DIR/mod_say_zh.so"
             exit 1
           fi
           echo "All required modules and shared libraries verified."
