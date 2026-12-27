@@ -10,7 +10,13 @@
  	SWITCH_RTP_FLAG_AUTOFLUSH,
 --- a/src/switch_core_media.c	2026-12-27 21:44:37.025390896 +0800
 +++ b/src/switch_core_media.c	2026-12-27 21:44:37.085036924 +0800
-@@ -8768,6 +8768,9 @@
+@@ -8766,8 +8766,15 @@
+ 		switch_core_media_proxy_remote_addr(session, NULL);
+ 
++		if (a_engine->smode == SWITCH_MEDIA_FLOW_DISABLED) {
++			switch_core_media_set_smode(session, SWITCH_MEDIA_TYPE_AUDIO, SWITCH_MEDIA_FLOW_SENDRECV, SDP_OFFER);
++		}
++
  		memset(flags, 0, sizeof(flags));
  		flags[SWITCH_RTP_FLAG_DATAWAIT]++;
  		flags[SWITCH_RTP_FLAG_PROXY_MEDIA]++;
