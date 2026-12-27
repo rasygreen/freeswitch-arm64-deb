@@ -42,32 +42,73 @@
  					!((val = switch_channel_get_variable(session->channel, "disable_rtp_auto_adjust")) && switch_true(val))) {
 --- a/src/switch_rtp.c	2026-12-27 21:44:37.029011591 +0800
 +++ b/src/switch_rtp.c	2026-12-27 21:44:37.086427829 +0800
-@@ -6468,7 +6468,11 @@
+@@ -6257,6 +6257,7 @@
+ 	switch_size_t xcheck_jitter = 0;
+ 	int tries = 0;
+ 	int block = 0;
++	int is_proxy_zrtp = 0;
+ 
+ 	switch_assert(bytes);
+  more:
+@@ -6305,6 +6306,7 @@
+ 	rtp_session->has_ice = 0;
+ 	rtp_session->has_rtcp = 0;
+ 	rtp_session->has_dtls = 0;
++	is_proxy_zrtp = 0;
+ 
+ 	switch_mutex_lock(rtp_session->ice_mutex);
+ 	if (rtp_session->dtls) {
+@@ -6379,6 +6381,12 @@
+ 				}
+ 			}
+ 		}
++
++		if (rtp_session->flags[SWITCH_RTP_FLAG_PROXY_MEDIA_RAW] &&
++		    *bytes >= 16 && b[0] == 0x10 &&
++		    b[4] == 'Z' && b[5] == 'R' && b[6] == 'T' && b[7] == 'P') {
++			is_proxy_zrtp = 1;
++		}
+ 
+ 		if ((!using_ice(rtp_session) && !(rtp_session->rtp_bugs & RTP_BUG_ACCEPT_ANY_PACKETS)) || using_ice(rtp_session)) {
+ 
+@@ -6468,7 +6476,8 @@
  					return SWITCH_STATUS_NOOP;
  				}
  
 -				if (!rtp_session->has_rtp && !rtp_session->has_rtcp) {
 +				if (!rtp_session->has_rtp && !rtp_session->has_rtcp &&
-+				    !(rtp_session->flags[SWITCH_RTP_FLAG_PROXY_MEDIA_RAW] &&
-+				      switch_rtp_test_flag(rtp_session, SWITCH_RTP_FLAG_AUTOADJ) &&
-+				      *bytes >= 16 && b[0] == 0x10 &&
-+				      b[4] == 'Z' && b[5] == 'R' && b[6] == 'T' && b[7] == 'P')) {
++				    !(is_proxy_zrtp && switch_rtp_test_flag(rtp_session, SWITCH_RTP_FLAG_AUTOADJ))) {
  					/* we don't want any other non-rtp packet at all. Ignore it! */
  					switch_rtp_inject_dos_check(rtp_session, &rtp_session->inject_dos.unknown, SWITCH_FALSE);
  					switch_rtp_inject_dos_wipe_recv_msg(rtp_session, bytes);
-@@ -6497,7 +6501,10 @@
+@@ -6497,7 +6506,7 @@
  			}
  		}
  
 -		if (rtp_session->has_rtp || rtp_session->flags[SWITCH_RTP_FLAG_UDPTL]) {
-+		if (rtp_session->has_rtp || rtp_session->flags[SWITCH_RTP_FLAG_UDPTL] ||
-+		    (rtp_session->flags[SWITCH_RTP_FLAG_PROXY_MEDIA_RAW] &&
-+		     *bytes >= 16 && b[0] == 0x10 &&
-+		     b[4] == 'Z' && b[5] == 'R' && b[6] == 'T' && b[7] == 'P')) {
++		if (rtp_session->has_rtp || rtp_session->flags[SWITCH_RTP_FLAG_UDPTL] || is_proxy_zrtp) {
  			rtp_session->missed_count = 0;
  			switch_cp_addr(rtp_session->rtp_from_addr, rtp_session->from_addr);
  		}
-@@ -9370,7 +9377,9 @@
+@@ -6663,7 +6672,7 @@
+ 
+ 	switch_mutex_unlock(rtp_session->ice_mutex);
+ 
+-	if ((*bytes && (!rtp_write_ready(rtp_session, *bytes, __LINE__) || !rtp_session->has_rtp || rtp_session->has_rtcp)) || sync) {
++	if ((*bytes && (!rtp_write_ready(rtp_session, *bytes, __LINE__) || (!rtp_session->has_rtp && !is_proxy_zrtp) || rtp_session->has_rtcp)) || sync) {
+ 		rtp_session->hot_hits = 0;
+ 		block = 1;
+ 		*bytes = 0;
+@@ -6955,7 +6964,7 @@
+ 
+ 	}
+ 
+-	if (rtp_session->has_rtp && *bytes) {
++	if ((rtp_session->has_rtp || is_proxy_zrtp) && *bytes) {
+ 		uint32_t read_ssrc = ntohl(rtp_session->last_rtp_hdr.ssrc);
+ 
+ 		if (rtp_session->flags[SWITCH_RTP_FLAG_PROXY_MEDIA] || rtp_session->flags[SWITCH_RTP_FLAG_UDPTL]) {
+@@ -9370,7 +9379,9 @@
  
  		send_msg = frame->packet;
  
