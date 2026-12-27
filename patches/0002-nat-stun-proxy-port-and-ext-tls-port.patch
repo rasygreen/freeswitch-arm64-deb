@@ -100,3 +100,55 @@
  
  
  	p = smh->mparams->local_sdp_str;
+--- a/src/mod/endpoints/mod_sofia/sofia_reg.c	2026-12-27 23:55:00.000000000 +0800
++++ b/src/mod/endpoints/mod_sofia/sofia_reg.c	2026-12-27 23:55:00.000000000 +0800
+@@ -615,6 +615,10 @@
+ 	sofia_destination_t *dst = NULL;
+ 	switch_uuid_t uuid;
+ 	sofia_private_t *pvt;
++	char *user_via = NULL;
++	const char *from_url = profile->url;
++	const char *contact_url = profile->url;
++	const char *tr_ptr = NULL;
+ 
+ 	switch_snprintf(to, sizeof(to), "sip:%s@%s", argv[1], argv[2]);
+ 
+@@ -627,7 +631,25 @@
+ 	dst = sofia_glue_get_destination(argv[3]);
+ 	switch_assert(dst);
+ 
+-	nh = nua_handle(profile->nua, NULL, SIPTAG_FROM_STR(profile->url), SIPTAG_TO_STR(to), NUTAG_URL(dst->contact), SIPTAG_CONTACT_STR(profile->url),
++	if (profile->extsipip && profile->ext_tls_sip_port &&
++		(tr_ptr = switch_stristr("transport=", argv[3]))) {
++		sofia_transport_t transport = sofia_glue_str2transport(tr_ptr + 10);
++		if (sofia_glue_transport_has_tls(transport)) {
++			user_via = sofia_glue_create_external_via(NULL, profile, transport);
++			if (profile->tls_public_url) {
++				from_url = profile->tls_public_url;
++			} else if (profile->tls_url) {
++				from_url = profile->tls_url;
++			}
++			if (profile->tls_public_contact) {
++				contact_url = profile->tls_public_contact;
++			} else if (profile->tls_contact) {
++				contact_url = profile->tls_contact;
++			}
++		}
++	}
++
++	nh = nua_handle(profile->nua, NULL, SIPTAG_FROM_STR(from_url), SIPTAG_TO_STR(to), NUTAG_URL(dst->contact), SIPTAG_CONTACT_STR(contact_url),
+ 					SIPTAG_CALL_ID_STR(call_id), TAG_END());
+ 
+ 	pvt = malloc(sizeof(*pvt));
+@@ -641,8 +663,11 @@
+ 	nua_options(nh,
+ 				NTATAG_SIP_T2(5000),
+ 				NTATAG_SIP_T4(10000),
++				TAG_IF(user_via, SIPTAG_VIA_STR(user_via)),
+ 				TAG_IF(dst->route_uri, NUTAG_PROXY(dst->route_uri)), TAG_IF(dst->route, SIPTAG_ROUTE_STR(dst->route)), TAG_END());
+ 
++	switch_safe_free(user_via);
++
+ 	sofia_glue_free_destination(dst);
+ 
+ 	return 0;
