@@ -1,3 +1,49 @@
+diff --git a/src/mod/endpoints/mod_sofia/mod_sofia.c b/src/mod/endpoints/mod_sofia/mod_sofia.c
+index b15eb5c..8fcae3c 100644
+--- a/src/mod/endpoints/mod_sofia/mod_sofia.c
++++ b/src/mod/endpoints/mod_sofia/mod_sofia.c
+@@ -5930,7 +5930,9 @@ void general_event_handler(switch_event_t *event)
+ 				switch_log_printf(SWITCH_CHANNEL_LOG, SWITCH_LOG_INFO, "EVENT_TRAP: IP change detected\n");
+ 				switch_log_printf(SWITCH_CHANNEL_LOG, SWITCH_LOG_INFO, "IP change detected [%s]->[%s] [%s]->[%s]\n", old_ip4, new_ip4, old_ip6, new_ip6);
+ 
+-				snprintf(mod_sofia_globals.guess_ip, sizeof(mod_sofia_globals.guess_ip), "%s", new_ip4);
++				if (!zstr(new_ip4)) {
++					snprintf(mod_sofia_globals.guess_ip, sizeof(mod_sofia_globals.guess_ip), "%s", new_ip4);
++				}
+ 
+ 				switch_mutex_lock(mod_sofia_globals.hash_mutex);
+ 				if (mod_sofia_globals.profile_hash) {
+@@ -5939,26 +5941,26 @@ void general_event_handler(switch_event_t *event)
+ 						uint32_t x = 0;
+ 						switch_core_hash_this(hi, &var, NULL, &val);
+ 						if ((profile = (sofia_profile_t *) val) && profile->auto_restart) {
+-							if (!strcmp(profile->sipip, old_ip4)) {
++							if (!zstr(old_ip4) && !zstr(new_ip4) && !strcmp(profile->sipip, old_ip4)) {
+ 								profile->sipip = switch_core_strdup(profile->pool, new_ip4);
+ 								rb++;
+ 							}
+ 
+ 							for (x = 0; x < profile->rtpip_index; x++) {
+ 
+-								if (!strcmp(profile->rtpip[x], old_ip4)) {
++								if (!zstr(old_ip4) && !zstr(new_ip4) && !strcmp(profile->rtpip[x], old_ip4)) {
+ 									profile->rtpip[x] = switch_core_strdup(profile->pool, new_ip4);
+ 									rb++;
+ 								}
+ 
+-								if (!strcmp(profile->rtpip[x], old_ip6)) {
++								if (!zstr(old_ip6) && !zstr(new_ip6) && !strcmp(profile->rtpip[x], old_ip6)) {
+ 									profile->rtpip6[x] = switch_core_strdup(profile->pool, new_ip6);
+ 									rb++;
+ 								}
+ 							}
+ 
+ 
+-							if (!strcmp(profile->sipip, old_ip6)) {
++							if (!zstr(old_ip6) && !zstr(new_ip6) && !strcmp(profile->sipip, old_ip6)) {
+ 								profile->sipip = switch_core_strdup(profile->pool, new_ip6);
+ 								rb++;
+ 							}
 diff --git a/src/mod/endpoints/mod_sofia/mod_sofia.h b/src/mod/endpoints/mod_sofia/mod_sofia.h
 index 433fff5..487c994 100644
 --- a/src/mod/endpoints/mod_sofia/mod_sofia.h
@@ -11,7 +57,7 @@ index 433fff5..487c994 100644
  	int tls_version;
  	unsigned int tls_timeout;
 diff --git a/src/mod/endpoints/mod_sofia/sofia.c b/src/mod/endpoints/mod_sofia/sofia.c
-index a6757ce..336108e 100644
+index a6757ce..04f4ec3 100644
 --- a/src/mod/endpoints/mod_sofia/sofia.c
 +++ b/src/mod/endpoints/mod_sofia/sofia.c
 @@ -4193,34 +4193,38 @@ static void parse_gateways(sofia_profile_t *profile, switch_xml_t gateways_tag,
@@ -89,7 +135,7 @@ index a6757ce..336108e 100644
  			profile->tls_bindurl =
  				switch_core_sprintf(profile->pool,
  									"sips:%s@%s%s%s:%d;maddr=%s",
-@@ -5266,6 +5274,9 @@ switch_status_t config_sofia(sofia_config_t reload, char *profile_name)
+@@ -5266,13 +5274,18 @@ switch_status_t config_sofia(sofia_config_t reload, char *profile_name)
  					} else if (!strcasecmp(var, "ext-sip-port") && val) {
  						int tmp = atoi(val);
  						if (tmp > 0) profile->extsipport = (switch_port_t)tmp;
@@ -98,9 +144,40 @@ index a6757ce..336108e 100644
 +						if (tmp > 0) profile->ext_tls_sip_port = (switch_port_t)tmp;
  					} else if (!strcasecmp(var, "ext-sip-ip")) {
  						if (!zstr(val)) {
- 							char *ip = mod_sofia_globals.guess_ip;
+-							char *ip = mod_sofia_globals.guess_ip;
++							char *ip = !zstr(profile->sipip) ? profile->sipip : mod_sofia_globals.guess_ip;
+ 							char stun_ip[50] = "";
+ 							char *myip = stun_ip;
+ 
+-							switch_copy_string(stun_ip, ip, sizeof(stun_ip));
++							if (!zstr(ip)) {
++								switch_copy_string(stun_ip, ip, sizeof(stun_ip));
++							}
+ 
+ 							if (!strcasecmp(val, "0.0.0.0")) {
+ 								switch_log_printf(SWITCH_CHANNEL_LOG, SWITCH_LOG_WARNING, "Invalid IP 0.0.0.0 replaced with %s\n",
+@@ -5280,14 +5293,17 @@ switch_status_t config_sofia(sofia_config_t reload, char *profile_name)
+ 							} else if (!strcasecmp(val, "auto-nat")) {
+ 								ip = NULL;
+ 							} else if (strcasecmp(val, "auto")) {
+-								if (sofia_glue_ext_address_lookup(profile, &myip, &profile->extsipport, val, profile->pool) == SWITCH_STATUS_SUCCESS) {
++								if (sofia_glue_ext_address_lookup(profile, &myip, &profile->extsipport, val, profile->pool) == SWITCH_STATUS_SUCCESS && !zstr(myip)) {
+ 									ip = myip;
+ 									sofia_clear_pflag(profile, PFLAG_AUTO_NAT);
+ 								} else {
+ 									switch_log_printf(SWITCH_CHANNEL_LOG, SWITCH_LOG_ERROR, "Failed to get external ip.\n");
++									if (zstr(ip)) {
++										ip = NULL;
++									}
+ 								}
+ 							}
+-							if (ip) {
++							if (!zstr(ip)) {
+ 								if (!strncasecmp(ip, "autonat:", 8)) {
+ 									profile->extsipip = switch_core_strdup(profile->pool, ip + 8);
+ 									sofia_set_pflag(profile, PFLAG_AUTO_NAT);
 diff --git a/src/mod/endpoints/mod_sofia/sofia_glue.c b/src/mod/endpoints/mod_sofia/sofia_glue.c
-index d490ebd..743cb4a 100644
+index d490ebd..769f9d6 100644
 --- a/src/mod/endpoints/mod_sofia/sofia_glue.c
 +++ b/src/mod/endpoints/mod_sofia/sofia_glue.c
 @@ -227,40 +227,81 @@ switch_status_t sofia_glue_ext_address_lookup(sofia_profile_t *profile, char **i
@@ -110,7 +187,7 @@ index d490ebd..743cb4a 100644
 -		char *p;
 +		char *servers[16] = { 0 };
 +		int argc, r, i, rounds;
-+		char *orig_ip = *ip;
++		char *orig_ip = (!zstr(*ip)) ? *ip : ((profile && !zstr(profile->sipip)) ? profile->sipip : NULL);
 +		switch_port_t orig_port = *port;
  
  		stun_ip = strdup(sourceip + 5);
