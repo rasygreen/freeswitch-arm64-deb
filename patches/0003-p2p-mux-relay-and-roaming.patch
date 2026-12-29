@@ -147,7 +147,7 @@ index 674868b..85faf15 100644
  			while (p && *p && ((*p >= '0' && *p <= '9') || *p == '.' || *p == ':' || (*p >= 'A' && *p <= 'F') || (*p >= 'a' && *p <= 'f'))) {
  				if (p >= pe) {
 diff --git a/src/switch_rtp.c b/src/switch_rtp.c
-index 982f8e9..3a64afe 100644
+index 982f8e9..5ffa4aa 100644
 --- a/src/switch_rtp.c
 +++ b/src/switch_rtp.c
 @@ -538,6 +538,8 @@ struct switch_rtp {
@@ -159,14 +159,14 @@ index 982f8e9..3a64afe 100644
  };
  
  struct switch_rtcp_report_block {
-@@ -6394,6 +6396,75 @@ static switch_status_t read_rtp_packet(switch_rtp_t *rtp_session, switch_size_t
+@@ -6394,6 +6396,79 @@ static switch_status_t read_rtp_packet(switch_rtp_t *rtp_session, switch_size_t
  			is_proxy_zrtp = 1;
  		}
  
 +		if (rtp_session->flags[SWITCH_RTP_FLAG_PROXY_MEDIA_RAW] &&
 +		    rtp_session->p2p_token_set &&
 +		    *bytes == 64 && b[0] == 'P' && b[1] == '2' && b[2] == 'P' && b[3] == 'M' &&
-+		    b[4] == 1 && (b[5] == 1 || b[5] == 5 || b[5] == 7)) {
++		    b[4] == 1 && (b[5] == 1 || b[5] == 5 || b[5] == 7 || b[5] == 8)) {
 +			uint8_t diff = 0;
 +			int ti;
 +			for (ti = 0; ti < 8; ti++) {
@@ -174,8 +174,12 @@ index 982f8e9..3a64afe 100644
 +			}
 +			if (diff == 0) {
 +				uint8_t ptype = b[5];
-+				if (ptype == 7) {
-+					/* ALT_RELAY: forward verbatim to peer leg */
++				if (ptype == 7 || ptype == 8) {
++					/* ALT_RELAY (7) / HANGUP (8): forward verbatim to peer leg only from locked remote_addr */
++					if (!switch_cmp_addr(rtp_session->from_addr, rtp_session->remote_addr, SWITCH_FALSE)) {
++						switch_rtp_inject_dos_wipe_recv_msg(rtp_session, bytes);
++						return SWITCH_STATUS_NOOP;
++					}
 +					is_proxy_zrtp = 1;
 +				} else {
 +					switch_port_t fport = switch_sockaddr_get_port(rtp_session->from_addr);
@@ -235,7 +239,7 @@ index 982f8e9..3a64afe 100644
  		if ((!using_ice(rtp_session) && !(rtp_session->rtp_bugs & RTP_BUG_ACCEPT_ANY_PACKETS)) || using_ice(rtp_session)) {
  
  			if (!switch_cmp_addr(rtp_session->from_addr, rtp_session->remote_addr, SWITCH_FALSE)) {
-@@ -9346,6 +9417,21 @@ SWITCH_DECLARE(switch_status_t) switch_rtp_enable_vad(switch_rtp_t *rtp_session,
+@@ -9346,6 +9421,21 @@ SWITCH_DECLARE(switch_status_t) switch_rtp_enable_vad(switch_rtp_t *rtp_session,
  	return SWITCH_STATUS_SUCCESS;
  }
  
@@ -257,7 +261,7 @@ index 982f8e9..3a64afe 100644
  SWITCH_DECLARE(int) switch_rtp_write_frame(switch_rtp_t *rtp_session, switch_frame_t *frame)
  {
  	uint8_t fwd = 0;
-@@ -9387,6 +9473,13 @@ SWITCH_DECLARE(int) switch_rtp_write_frame(switch_rtp_t *rtp_session, switch_fra
+@@ -9387,6 +9477,13 @@ SWITCH_DECLARE(int) switch_rtp_write_frame(switch_rtp_t *rtp_session, switch_fra
  
  		send_msg = frame->packet;
  
