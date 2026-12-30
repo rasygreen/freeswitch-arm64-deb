@@ -65,17 +65,19 @@ index 674868b..85faf15 100644
  		switch_channel_set_flag(session->channel, CF_FS_RTP);
  
  		switch_channel_set_variable_printf(session->channel, "rtp_use_pt", "%d", a_engine->cur_payload_map->pt);
-@@ -12123,9 +12139,65 @@ SWITCH_DECLARE(void) switch_core_media_patch_sdp(switch_core_session_t *session)
+@@ -12123,9 +12139,67 @@ SWITCH_DECLARE(void) switch_core_media_patch_sdp(switch_core_session_t *session)
  
  	}
  
 +	const char *sdp_ip = a_engine->adv_sdp_ip;
 +	const char *p2p_tok = switch_channel_get_variable(session->channel, "p2p_mux_token");
 +	const char *p2p_raw = switch_channel_get_variable(session->channel, "proxy_media_raw");
++	const char *no_rewrite = switch_channel_get_variable(session->channel, "p2p_mux_no_sdp_rewrite");
  	new_sdp = switch_core_session_alloc(session, len);
  	switch_snprintf(port_buf, sizeof(port_buf), "%u", a_engine->adv_sdp_port ? a_engine->adv_sdp_port : a_engine->local_sdp_port);
  
 +	if (p2p_raw && switch_true(p2p_raw) && !zstr(p2p_tok) && strlen(p2p_tok) == 16 &&
++	    !(no_rewrite && switch_true(no_rewrite)) &&
 +	    !zstr(a_engine->adv_sdp_ip) && !strstr(smh->mparams->local_sdp_str, "m=video ")) {
 +		int mux_port = 0;
 +		const char *mp_var = switch_channel_get_variable(session->channel, "p2p_mux_local_port");
@@ -131,7 +133,7 @@ index 674868b..85faf15 100644
  
  	p = smh->mparams->local_sdp_str;
  	q = new_sdp;
-@@ -12148,11 +12220,11 @@ SWITCH_DECLARE(void) switch_core_media_patch_sdp(switch_core_session_t *session)
+@@ -12148,11 +12222,11 @@ SWITCH_DECLARE(void) switch_core_media_patch_sdp(switch_core_session_t *session)
  			strncpy(q, p, 7);
  			p += 7;
  			q += 7;
@@ -166,7 +168,7 @@ index 982f8e9..5ffa4aa 100644
 +		if (rtp_session->flags[SWITCH_RTP_FLAG_PROXY_MEDIA_RAW] &&
 +		    rtp_session->p2p_token_set &&
 +		    *bytes == 64 && b[0] == 'P' && b[1] == '2' && b[2] == 'P' && b[3] == 'M' &&
-+		    b[4] == 1 && (b[5] == 1 || b[5] == 5 || b[5] == 7 || b[5] == 8)) {
++		    b[4] == 1 && (b[5] == 1 || b[5] == 2 || b[5] == 5 || b[5] == 7 || b[5] == 8)) {
 +			uint8_t diff = 0;
 +			int ti;
 +			for (ti = 0; ti < 8; ti++) {
@@ -174,8 +176,8 @@ index 982f8e9..5ffa4aa 100644
 +			}
 +			if (diff == 0) {
 +				uint8_t ptype = b[5];
-+				if (ptype == 7 || ptype == 8) {
-+					/* ALT_RELAY (7) / HANGUP (8): forward verbatim to peer leg only from locked remote_addr */
++				if (ptype == 2 || ptype == 7 || ptype == 8) {
++					/* PEER_OFFER (2) / ALT_RELAY (7) / HANGUP (8): forward verbatim to peer leg only from locked remote_addr */
 +					if (!switch_cmp_addr(rtp_session->from_addr, rtp_session->remote_addr, SWITCH_FALSE)) {
 +						switch_rtp_inject_dos_wipe_recv_msg(rtp_session, bytes);
 +						return SWITCH_STATUS_NOOP;
