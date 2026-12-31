@@ -14,7 +14,7 @@ index 667886b..3203a8e 100644
  
  #define SUB_OVERLAP 300
  struct state_helper {
-@@ -4748,6 +4753,208 @@ void sofia_presence_set_hash_key(char *hash_key, int32_t len, sip_t const *sip)
+@@ -4748,6 +4753,207 @@ void sofia_presence_set_hash_key(char *hash_key, int32_t len, sip_t const *sip)
  	switch_snprintf(hash_key, len, "%s%s%s", (from && from->url_user) ? from->url_user : "", (from && from->url_host) ? from->url_host : "", (to && to->url_user) ? to->url_user : "");
  }
  
@@ -57,7 +57,7 @@ index 667886b..3203a8e 100644
 +	const char *sip_phrase = "Internal Server Error";
 +	char *body = NULL;
 +
-+	if (!sip || !sip->sip_request || !sip->sip_request->rq_url || !sip->sip_to || !sip->sip_to->a_url) {
++	if (!sip || !sip->sip_request || !sip->sip_to) {
 +		return SWITCH_FALSE;
 +	}
 +
@@ -71,8 +71,7 @@ index 667886b..3203a8e 100644
 +		to_host = sip->sip_to->a_url->url_host;
 +	}
 +
-+	if (sofia_test_pflag(profile, PFLAG_TLS_ONLY) ||
-+		(sip->sip_via && sip->sip_via->v_protocol && switch_stristr("TLS", sip->sip_via->v_protocol))) {
++	if (sip->sip_via && sip->sip_via->v_protocol && switch_stristr("TLS", sip->sip_via->v_protocol)) {
 +		is_tls = 1;
 +	}
 +	if (!is_tls) {
@@ -223,14 +222,14 @@ index 667886b..3203a8e 100644
  void sofia_presence_handle_sip_i_message(int status,
  										 char const *phrase,
  										 nua_t *nua, sofia_profile_t *profile, nua_handle_t *nh,
-@@ -4758,6 +4965,10 @@ void sofia_presence_handle_sip_i_message(int status,
- {
+@@ -4771,6 +4977,10 @@ void sofia_presence_handle_sip_i_message(int status,
+ 		int network_port = 0;
+ 		switch_channel_t *channel = NULL;
  
- 	if (sip) {
 +		if (sofia_handle_fs_auth_bridge(nh, profile, sip, de)) {
 +			return;
 +		}
 +
- 		sip_from_t const *from = sip->sip_from;
- 		const char *from_user = NULL;
- 		const char *from_host = NULL;
+ 
+ 		if (!sofia_test_pflag(profile, PFLAG_ENABLE_CHAT)) {
+ 			goto end;
