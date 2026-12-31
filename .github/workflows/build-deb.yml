@@ -12,7 +12,7 @@ on:
       pkg_ver:
         description: "Debian package version"
         required: false
-        default: "1.11.5-14"
+        default: "1.11.5-15"
 
 permissions:
   contents: read
@@ -24,7 +24,7 @@ jobs:
       image: debian:13
     env:
       FS_TAG: ${{ inputs.fs_tag || 'v1.11.5' }}
-      PKG_VER: ${{ inputs.pkg_ver || '1.11.5-14' }}
+      PKG_VER: ${{ inputs.pkg_ver || '1.11.5-15' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -80,4 +80,5 @@ jobs:
           grep -qa "STUN attempt failed" /usr/local/freeswitch/lib/libfreeswitch.so.1
           grep -qa "ext-tls-sip-port" "$MOD_DIR/mod_sofia.so"
           grep -qa "STUN attempt failed" "$MOD_DIR/mod_sofia.so"
+          grep -qa "/run/fs-admin/auth.sock" "$MOD_DIR/mod_sofia.so"
           echo "All required modules and shared libraries verified."

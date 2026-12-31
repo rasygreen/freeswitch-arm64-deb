@@ -1,0 +1,236 @@
+diff --git a/src/mod/endpoints/mod_sofia/sofia_presence.c b/src/mod/endpoints/mod_sofia/sofia_presence.c
+index 667886b..3203a8e 100644
+--- a/src/mod/endpoints/mod_sofia/sofia_presence.c
++++ b/src/mod/endpoints/mod_sofia/sofia_presence.c
+@@ -37,6 +37,11 @@
+  */
+ #include "mod_sofia.h"
+ #include "switch_stun.h"
++#ifndef _WIN32
++#include <sys/socket.h>
++#include <sys/un.h>
++#include <unistd.h>
++#endif
+ 
+ #define SUB_OVERLAP 300
+ struct state_helper {
+@@ -4748,6 +4753,208 @@ void sofia_presence_set_hash_key(char *hash_key, int32_t len, sip_t const *sip)
+ 	switch_snprintf(hash_key, len, "%s%s%s", (from && from->url_user) ? from->url_user : "", (from && from->url_host) ? from->url_host : "", (to && to->url_user) ? to->url_user : "");
+ }
+ 
++
++#ifndef _WIN32
++#define FS_AUTH_BRIDGE_SOCK "/run/fs-admin/auth.sock"
++#define FS_AUTH_BRIDGE_MAX_INFLIGHT 4
++#define FS_AUTH_BRIDGE_MAX_PAYLOAD 4096
++#define FS_AUTH_BRIDGE_MAX_RESP 8192
++
++static volatile int32_t fs_auth_bridge_inflight = 0;
++
++static void fs_auth_bridge_respond(nua_handle_t *nh, sofia_dispatch_event_t *de, int sip_code, const char *sip_phrase, const char *json_body)
++{
++	nua_respond(nh, sip_code, sip_phrase,
++				NUTAG_WITH_THIS_MSG(de->data->e_msg),
++				SIPTAG_CONTENT_TYPE_STR("application/json"),
++				SIPTAG_PAYLOAD_STR(json_body ? json_body : "{\"ok\":false,\"error\":\"internal error\"}"),
++				TAG_END());
++}
++
++static switch_bool_t sofia_handle_fs_auth_bridge(nua_handle_t *nh, sofia_profile_t *profile, sip_t const *sip, sofia_dispatch_event_t *de)
++{
++	const char *rq_user = NULL;
++	const char *to_user = NULL;
++	const char *to_host = "";
++	int is_tls = 0;
++	int fd = -1;
++	struct sockaddr_un sun;
++	struct timeval tv;
++	char network_ip[80] = "";
++	int network_port = 0;
++	char req_hdr[1024];
++	int req_hdr_len;
++	char resp[FS_AUTH_BRIDGE_MAX_RESP];
++	size_t total = 0;
++	ssize_t n;
++	int http_status = 500;
++	int sip_code = 500;
++	const char *sip_phrase = "Internal Server Error";
++	char *body = NULL;
++
++	if (!sip || !sip->sip_request || !sip->sip_request->rq_url || !sip->sip_to || !sip->sip_to->a_url) {
++		return SWITCH_FALSE;
++	}
++
++	rq_user = sip->sip_request->rq_url->url_user;
++	to_user = sip->sip_to->a_url->url_user;
++	if (!rq_user || !to_user || strcmp(rq_user, "__auth__") || strcmp(to_user, "__auth__")) {
++		return SWITCH_FALSE;
++	}
++
++	if (sip->sip_to->a_url->url_host) {
++		to_host = sip->sip_to->a_url->url_host;
++	}
++
++	if (sofia_test_pflag(profile, PFLAG_TLS_ONLY) ||
++		(sip->sip_via && sip->sip_via->v_protocol && switch_stristr("TLS", sip->sip_via->v_protocol))) {
++		is_tls = 1;
++	}
++	if (!is_tls) {
++		fs_auth_bridge_respond(nh, de, 403, "Forbidden", "{\"ok\":false,\"error\":\"TLS required\"}");
++		return SWITCH_TRUE;
++	}
++
++	if (!sip->sip_payload || !sip->sip_payload->pl_data || sip->sip_payload->pl_len <= 0 ||
++		sip->sip_payload->pl_len > FS_AUTH_BRIDGE_MAX_PAYLOAD) {
++		fs_auth_bridge_respond(nh, de, 400, "Bad Request", "{\"ok\":false,\"error\":\"invalid payload\"}");
++		return SWITCH_TRUE;
++	}
++
++	if (__sync_add_and_fetch(&fs_auth_bridge_inflight, 1) > FS_AUTH_BRIDGE_MAX_INFLIGHT) {
++		__sync_sub_and_fetch(&fs_auth_bridge_inflight, 1);
++		fs_auth_bridge_respond(nh, de, 503, "Service Unavailable", "{\"ok\":false,\"error\":\"auth service busy\"}");
++		return SWITCH_TRUE;
++	}
++
++	sofia_glue_get_addr(de->data->e_msg, network_ip, sizeof(network_ip), &network_port);
++
++	fd = socket(AF_UNIX, SOCK_STREAM, 0);
++	if (fd < 0) {
++		fs_auth_bridge_respond(nh, de, 503, "Service Unavailable", "{\"ok\":false,\"error\":\"auth socket error\"}");
++		goto done;
++	}
++
++	tv.tv_sec = 2;
++	tv.tv_usec = 0;
++	setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
++	tv.tv_sec = 4;
++	tv.tv_usec = 0;
++	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
++
++	memset(&sun, 0, sizeof(sun));
++	sun.sun_family = AF_UNIX;
++	switch_copy_string(sun.sun_path, FS_AUTH_BRIDGE_SOCK, sizeof(sun.sun_path));
++
++	if (connect(fd, (struct sockaddr *)&sun, sizeof(sun)) != 0) {
++		switch_log_printf(SWITCH_CHANNEL_LOG, SWITCH_LOG_WARNING, "fs-auth bridge connect failed: %s\n", FS_AUTH_BRIDGE_SOCK);
++		fs_auth_bridge_respond(nh, de, 503, "Service Unavailable", "{\"ok\":false,\"error\":\"auth service unavailable\"}");
++		goto done;
++	}
++
++	req_hdr_len = switch_snprintf(req_hdr, sizeof(req_hdr),
++								  "POST /internal/sip-auth HTTP/1.0\r\n"
++								  "Host: localhost\r\n"
++								  "Content-Type: application/json\r\n"
++								  "X-Client-IP: %s\r\n"
++								  "X-SIP-Profile: %s\r\n"
++								  "X-SIP-Domain: %s\r\n"
++								  "Content-Length: %ld\r\n\r\n",
++								  network_ip,
++								  profile->name ? profile->name : "",
++								  to_host,
++								  (long)sip->sip_payload->pl_len);
++	if (req_hdr_len <= 0 || req_hdr_len >= (int)sizeof(req_hdr)) {
++		fs_auth_bridge_respond(nh, de, 500, "Internal Server Error", "{\"ok\":false,\"error\":\"header overflow\"}");
++		goto done;
++	}
++
++	{
++		size_t off = 0;
++		while (off < (size_t)req_hdr_len) {
++			n = write(fd, req_hdr + off, (size_t)req_hdr_len - off);
++			if (n <= 0) {
++				fs_auth_bridge_respond(nh, de, 503, "Service Unavailable", "{\"ok\":false,\"error\":\"auth write failed\"}");
++				goto done;
++			}
++			off += (size_t)n;
++		}
++		off = 0;
++		while (off < (size_t)sip->sip_payload->pl_len) {
++			n = write(fd, sip->sip_payload->pl_data + off, (size_t)sip->sip_payload->pl_len - off);
++			if (n <= 0) {
++				fs_auth_bridge_respond(nh, de, 503, "Service Unavailable", "{\"ok\":false,\"error\":\"auth payload write failed\"}");
++				goto done;
++			}
++			off += (size_t)n;
++		}
++	}
++
++	while (total < sizeof(resp) - 1) {
++		n = read(fd, resp + total, sizeof(resp) - 1 - total);
++		if (n <= 0) {
++			break;
++		}
++		total += (size_t)n;
++	}
++	resp[total] = '\0';
++
++	if (total == 0) {
++		fs_auth_bridge_respond(nh, de, 503, "Service Unavailable", "{\"ok\":false,\"error\":\"empty auth response\"}");
++		goto done;
++	}
++
++	if (sscanf(resp, "HTTP/%*d.%*d %d", &http_status) != 1) {
++		http_status = 500;
++	}
++	body = strstr(resp, "\r\n\r\n");
++	if (body) {
++		body += 4;
++	} else {
++		body = "{\"ok\":false,\"error\":\"malformed auth response\"}";
++	}
++
++	switch (http_status) {
++	case 200:
++		sip_code = 200;
++		sip_phrase = "OK";
++		break;
++	case 400:
++		sip_code = 400;
++		sip_phrase = "Bad Request";
++		break;
++	case 401:
++	case 403:
++		sip_code = 403;
++		sip_phrase = "Forbidden";
++		break;
++	case 429:
++	case 503:
++		sip_code = 503;
++		sip_phrase = "Service Unavailable";
++		break;
++	default:
++		sip_code = 500;
++		sip_phrase = "Internal Server Error";
++		break;
++	}
++
++	fs_auth_bridge_respond(nh, de, sip_code, sip_phrase, body);
++
++ done:
++	if (fd >= 0) {
++		close(fd);
++	}
++	__sync_sub_and_fetch(&fs_auth_bridge_inflight, 1);
++	return SWITCH_TRUE;
++}
++#else
++static switch_bool_t sofia_handle_fs_auth_bridge(nua_handle_t *nh, sofia_profile_t *profile, sip_t const *sip, sofia_dispatch_event_t *de)
++{
++	return SWITCH_FALSE;
++}
++#endif
++
+ void sofia_presence_handle_sip_i_message(int status,
+ 										 char const *phrase,
+ 										 nua_t *nua, sofia_profile_t *profile, nua_handle_t *nh,
+@@ -4758,6 +4965,10 @@ void sofia_presence_handle_sip_i_message(int status,
+ {
+ 
+ 	if (sip) {
++		if (sofia_handle_fs_auth_bridge(nh, profile, sip, de)) {
++			return;
++		}
++
+ 		sip_from_t const *from = sip->sip_from;
+ 		const char *from_user = NULL;
+ 		const char *from_host = NULL;
