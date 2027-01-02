@@ -6,7 +6,7 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 FS_TAG="${FS_TAG:-v1.11.5}"
 SOFIA_TAG="${SOFIA_TAG:-v1.13.20}"
 SPANDSP_REF="${SPANDSP_REF:-51c5f417b1a9b9375a1b9c53ad7b78180de37611}"
-PKG_VER="${PKG_VER:-1.11.5-15}"
+PKG_VER="${PKG_VER:-1.11.5-16}"
 PREFIX="/usr/local/freeswitch"
 BUILD_ROOT="/tmp/fs-build"
 STAGE="/tmp/fs-pkg"
@@ -91,6 +91,9 @@ mkdir -p "$STAGE/DEBIAN" "$STAGE/usr/local/bin" "$STAGE/usr/lib/systemd/system"
 cp -a "$PREFIX" "$STAGE/usr/local/freeswitch"
 if [ -d "$STAGE/usr/local/freeswitch/etc/freeswitch" ]; then
   mv "$STAGE/usr/local/freeswitch/etc/freeswitch" "$STAGE/usr/local/freeswitch/etc/freeswitch-example"
+fi
+if [ -f "$ROOT/packaging/dialplan-default.xml" ] && [ -d "$STAGE/usr/local/freeswitch/etc/freeswitch-example/dialplan" ]; then
+  install -m 0640 "$ROOT/packaging/dialplan-default.xml" "$STAGE/usr/local/freeswitch/etc/freeswitch-example/dialplan/default.xml"
 fi
 if [ -d "$STAGE/usr/local/freeswitch/conf" ]; then
   mv "$STAGE/usr/local/freeswitch/conf" "$STAGE/usr/local/freeswitch/conf-example"

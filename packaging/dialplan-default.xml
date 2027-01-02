@@ -1,0 +1,124 @@
+<include>
+  <context name="default">
+    <extension name="echo_test">
+      <condition field="destination_number" expression="^600$">
+        <action application="set" data="rtp_secure_media=optional"/>
+        <action application="answer"/>
+        <action application="echo"/>
+      </condition>
+    </extension>
+
+    <extension name="conference_3000">
+      <condition field="destination_number" expression="^3000$">
+        <action application="set" data="rtp_secure_media=optional"/>
+        <action application="answer"/>
+        <action application="conference" data="3000@default"/>
+      </condition>
+    </extension>
+
+    <extension name="voicemail_check">
+      <condition field="destination_number" expression="^\*98$">
+        <action application="answer"/>
+        <action application="voicemail" data="check default $${domain} ${caller_id_number}"/>
+      </condition>
+    </extension>
+
+    <extension name="local_users_media_mode" continue="true">
+      <condition field="${user_exists(id ${destination_number} $${domain})}" expression="^true$"/>
+      <condition field="destination_number" expression="^(.+)$">
+        <action application="set" data="is_local_user=true" inline="true"/>
+        <action application="set" data="target_contact=${sofia_contact(*/$1@$${domain})}" inline="true"/>
+      </condition>
+    </extension>
+
+    <extension name="local_users_p2p_token_gen" continue="true">
+      <condition field="${is_local_user}" expression="^true$"/>
+      <condition field="${uuid}" expression="^([0-9a-f]{8})-([0-9a-f]{4})-([0-9a-f]{4})-">
+        <action application="set" data="mux_rand_tok=$1$2$3" inline="true"/>
+      </condition>
+    </extension>
+
+    <extension name="local_users_caller_mux_port" continue="true">
+      <condition field="${is_local_user}" expression="^true$"/>
+      <condition field="${sip_h_X-P2P-Mux}" expression="^([0-9]+)$">
+        <action application="set" data="caller_p2pmux_port=$1" inline="true"/>
+      </condition>
+    </extension>
+
+    <extension name="local_users_caller_mux_port_uri" continue="true">
+      <condition field="${is_local_user}" expression="^true$"/>
+      <condition field="${caller_p2pmux_port}" expression="^$"/>
+      <condition field="${sip_contact_uri}" expression="p2pmux=([0-9]+)">
+        <action application="set" data="caller_p2pmux_port=$1" inline="true"/>
+      </condition>
+    </extension>
+
+    <extension name="local_users_p2p_mux_both">
+      <condition field="${caller_p2pmux_port}" expression="^([0-9]+)$"/>
+      <condition field="${target_contact}" expression="p2pmux=([0-9]+)"/>
+      <condition field="${is_local_user}" expression="^true$"/>
+      <condition field="destination_number" expression="^(.+)$">
+        <action application="set" data="proxy_media=true"/>
+        <action application="export" data="proxy_media_raw=true"/>
+        <action application="export" data="rtp_auto_adjust_threshold=3"/>
+        <action application="set" data="p2p_mux_token=${mux_rand_tok}"/>
+        <action application="set" data="p2p_mux_local_port=${caller_p2pmux_port}"/>
+        <action application="set" data="call_timeout=30"/>
+        <action application="set" data="hangup_after_bridge=true"/>
+        <action application="bridge" data="{p2p_mux_token=${mux_rand_tok},p2p_mux_local_port=${regex(${target_contact}|p2pmux=([0-9]+)|%1)}}user/$1@$${domain}"/>
+      </condition>
+    </extension>
+
+    <extension name="local_users_v6_p2p">
+      <condition field="${sofia_profile_name}" expression="^internal-ipv6$"/>
+      <condition field="${target_contact}" expression="^sofia/internal-ipv6/"/>
+      <condition field="${is_local_user}" expression="^true$"/>
+      <condition field="destination_number" expression="^(.+)$">
+        <action application="set" data="bypass_media=true"/>
+        <action application="set" data="call_timeout=30"/>
+        <action application="set" data="hangup_after_bridge=true"/>
+        <action application="bridge" data="user/$1@$${domain}"/>
+      </condition>
+    </extension>
+
+    <extension name="local_users_p2p_mux_caller">
+      <condition field="${caller_p2pmux_port}" expression="^([0-9]+)$"/>
+      <condition field="${is_local_user}" expression="^true$"/>
+      <condition field="destination_number" expression="^(.+)$">
+        <action application="set" data="proxy_media=true"/>
+        <action application="export" data="proxy_media_raw=true"/>
+        <action application="export" data="rtp_auto_adjust_threshold=3"/>
+        <action application="set" data="p2p_mux_token=${mux_rand_tok}"/>
+        <action application="set" data="p2p_mux_local_port=${caller_p2pmux_port}"/>
+        <action application="set" data="call_timeout=30"/>
+        <action application="set" data="hangup_after_bridge=true"/>
+        <action application="bridge" data="user/$1@$${domain}"/>
+      </condition>
+    </extension>
+
+    <extension name="local_users_p2p_mux_callee">
+      <condition field="${target_contact}" expression="p2pmux=([0-9]+)"/>
+      <condition field="${is_local_user}" expression="^true$"/>
+      <condition field="destination_number" expression="^(.+)$">
+        <action application="set" data="proxy_media=true"/>
+        <action application="export" data="proxy_media_raw=true"/>
+        <action application="export" data="rtp_auto_adjust_threshold=3"/>
+        <action application="set" data="call_timeout=30"/>
+        <action application="set" data="hangup_after_bridge=true"/>
+        <action application="bridge" data="{p2p_mux_token=${mux_rand_tok},p2p_mux_local_port=${regex(${target_contact}|p2pmux=([0-9]+)|%1)}}user/$1@$${domain}"/>
+      </condition>
+    </extension>
+
+    <extension name="local_users_relay">
+      <condition field="${is_local_user}" expression="^true$"/>
+      <condition field="destination_number" expression="^(.+)$">
+        <action application="set" data="proxy_media=true"/>
+        <action application="export" data="proxy_media_raw=true"/>
+        <action application="export" data="rtp_auto_adjust_threshold=3"/>
+        <action application="set" data="call_timeout=30"/>
+        <action application="set" data="hangup_after_bridge=true"/>
+        <action application="bridge" data="user/$1@$${domain}"/>
+      </condition>
+    </extension>
+  </context>
+</include>

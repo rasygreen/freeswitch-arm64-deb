@@ -111,7 +111,8 @@ Place these extensions **before** the local user extension.
 
     <!-- Deliver to local user only (never bridge back out to trunks/PSTN) -->
     <extension name="trunk_to_local_user">
-      <condition field="destination_number" expression="^(1\d{3})$">
+      <condition field="${user_exists(id ${destination_number} sip.a.example.com)}" expression="^true$"/>
+      <condition field="destination_number" expression="^(.+)$">
         <action application="set" data="proxy_media=true"/>
         <action application="set" data="proxy_media_raw=true"/>
         <action application="export" data="nolocal:sip_h_X-Origin-Domain=${sip_h_X-Origin-Domain}"/>
@@ -126,7 +127,8 @@ Place these extensions **before** the local user extension.
 ```xml
 <extension name="inbound_federation_whitelist">
   <condition field="${sip_from_host}" expression="^(sip\.c\.example\.com)$" break="on-false"/>
-  <condition field="destination_number" expression="^(1\d{3})$">
+  <condition field="${user_exists(id ${destination_number} sip.a.example.com)}" expression="^true$"/>
+  <condition field="destination_number" expression="^(.+)$">
     <action application="set" data="proxy_media=true"/>
     <action application="set" data="proxy_media_raw=true"/>
     <action application="export" data="nolocal:sip_h_X-Origin-Domain=${sip_from_host}"/>
