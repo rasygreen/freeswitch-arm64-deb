@@ -93,7 +93,7 @@ if [ -d "$STAGE/usr/local/freeswitch/etc/freeswitch" ]; then
   mv "$STAGE/usr/local/freeswitch/etc/freeswitch" "$STAGE/usr/local/freeswitch/etc/freeswitch-example"
 fi
 if [ -f "$ROOT/packaging/dialplan-default.xml" ] && [ -d "$STAGE/usr/local/freeswitch/etc/freeswitch-example/dialplan" ]; then
-  install -m 0640 "$ROOT/packaging/dialplan-default.xml" "$STAGE/usr/local/freeswitch/etc/freeswitch-example/dialplan/default.xml"
+  install -m 0644 "$ROOT/packaging/dialplan-default.xml" "$STAGE/usr/local/freeswitch/etc/freeswitch-example/dialplan/default.xml"
 fi
 if [ -d "$STAGE/usr/local/freeswitch/conf" ]; then
   mv "$STAGE/usr/local/freeswitch/conf" "$STAGE/usr/local/freeswitch/conf-example"

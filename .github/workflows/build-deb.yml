@@ -81,4 +81,6 @@ jobs:
           grep -qa "ext-tls-sip-port" "$MOD_DIR/mod_sofia.so"
           grep -qa "STUN attempt failed" "$MOD_DIR/mod_sofia.so"
           grep -qa "/run/fs-admin/auth.sock" "$MOD_DIR/mod_sofia.so"
+          su -s /bin/sh freeswitch -c 'test -r /usr/local/freeswitch/etc/freeswitch/dialplan/default.xml'
+          grep -q 'user_exists(id \${destination_number}' /usr/local/freeswitch/etc/freeswitch/dialplan/default.xml
           echo "All required modules and shared libraries verified."
